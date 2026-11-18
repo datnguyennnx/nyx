@@ -39,12 +39,18 @@
 //      carry, strictly between their begin/end sentinels, the full text of the
 //      canonical skills/mas/references/shared-rules.md; the block is non-empty
 //      and the two hosts agree.
+//  15. plugins: the `plugins` config array (the accepted key; singular
+//      `plugin` stays rejected) holds non-empty package strings or
+//      `{package}` objects, and every plugin entry file in plugins/ is
+//      non-empty; a file importing `@opencode/plugin` needs that package
+//      installed either in the repo or in the global config root.
 //
 // Prints one `file:line reason` line per finding, a per-rule count, then a
 // final `findings:N` line; exit 1 on any finding, 0 when clean.
 // Missing files/dirs are reported, never thrown.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -76,6 +82,17 @@ const REJECTED_CONFIG_KEYS = [
 ];
 // Keys accepted by the parser but not loaded.
 const WARN_CONFIG_KEYS = ["instructions"];
+
+// `plugins/` may live in the config dir or at the repo root; either one, when
+// present, must hold valid plugin entries.
+const PLUGIN_DIRS = [path.join(ROOT, "plugins"), path.resolve(ROOT, "..", "plugins")];
+// An `@opencode/plugin` import resolves from either install location.
+const PLUGIN_INSTALLS = [
+  path.join(ROOT, "node_modules", "@opencode", "plugin", "package.json"),
+  path.join(os.homedir(), ".config", "opencode", "node_modules", "@opencode", "plugin", "package.json"),
+];
+const PLUGIN_ENTRY_RE = /\.(?:js|mjs|ts)$/;
+const PLUGIN_IMPORT_RE = /(?:from\s*|require\()\s*["']@opencode\/plugin["']/;
 
 const findings = [];
 
@@ -654,6 +671,83 @@ function checkConfigKeys(abs) {
   }
 }
 
+// --- check I: plugin surface --------------------------------------------------
+// The schema key is `plugins` (array); singular `plugin` stays in
+// REJECTED_CONFIG_KEYS. Each entry is a package string or `{package, options}`.
+function checkPluginsConfig(abs) {
+  const text = readText(abs);
+  if (text === null) return;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return;
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return;
+  if (!Object.prototype.hasOwnProperty.call(data, "plugins")) return;
+  const line = topLevelKeyLines(text).get("plugins") || 1;
+  const list = data.plugins;
+  if (!Array.isArray(list)) {
+    report(abs, line, '"plugins" must be an array', "plugin-config");
+    return;
+  }
+  list.forEach((entry, i) => {
+    if (typeof entry === "string") {
+      if (!entry.trim()) report(abs, line, `plugins[${i}] is an empty package string`, "plugin-config");
+      return;
+    }
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      report(abs, line, `plugins[${i}] must be a package string or {package} object`, "plugin-config");
+      return;
+    }
+    if (typeof entry.package !== "string" || !entry.package.trim()) {
+      report(abs, line, `plugins[${i}] needs a non-empty "package" string`, "plugin-config");
+    }
+  });
+}
+
+// Entry files only: `.js`/`.mjs`/`.ts` modules. Dotfiles and `*.d.ts` type
+// stubs are not entries; anything else in the directory is ignored.
+function pluginEntryFiles(dir) {
+  return (listDir(dir) || [])
+    .filter((e) => e.isFile())
+    .map((e) => path.join(dir, e.name))
+    .filter((f) => {
+      const base = path.basename(f);
+      return !base.startsWith(".") && !base.endsWith(".d.ts") && PLUGIN_ENTRY_RE.test(base);
+    });
+}
+
+function checkPluginFiles() {
+  const installResolvable = PLUGIN_INSTALLS.some((p) => fs.existsSync(p));
+  for (const dir of PLUGIN_DIRS.filter((d) => fs.existsSync(d) && fs.statSync(d).isDirectory())) {
+    const entries = pluginEntryFiles(dir);
+    if (!entries.length) {
+      report(dir, 0, "plugin directory has no .js/.mjs/.ts entry file", "plugin-files");
+      continue;
+    }
+    for (const f of entries) {
+      const text = readText(f);
+      if (text === null) {
+        report(f, 0, "unreadable plugin entry", "plugin-files");
+        continue;
+      }
+      if (!text.trim()) {
+        report(f, 0, "empty plugin entry", "plugin-files");
+        continue;
+      }
+      if (!installResolvable && PLUGIN_IMPORT_RE.test(text)) {
+        report(
+          f,
+          0,
+          `imports @opencode/plugin but no install at ${PLUGIN_INSTALLS.map(rel).join(" or ")}`,
+          "plugin-files",
+        );
+      }
+    }
+  }
+}
+
 // --- check E: permission coverage -------------------------------------------
 // A config that denies nothing must not pass. `execute` must be denied with
 // resource "*", `read` must deny `.env`, and the deny list must stay
@@ -886,6 +980,7 @@ const jsonFile = path.join(ROOT, "opencode.json");
 for (const f of agentFiles) checkAgent(f);
 checkJsonPerms(jsonFile);
 checkConfigKeys(jsonFile);
+checkPluginsConfig(jsonFile);
 checkPermissionCoverage(jsonFile);
 for (const f of agentFiles) checkOrchestratorOnly(f);
 checkShellPolicy(jsonFile);
@@ -900,6 +995,7 @@ for (const f of agentFiles) {
   checkStepPhrasingNegative(f);
 }
 checkSharedRules();
+checkPluginFiles();
 for (const f of [...agentFiles, ...skillFiles, ...masRefFiles]) checkLinks(f);
 for (const f of [...agentFiles, ...allSkillsMd]) {
   checkAbsPath(f);
