@@ -1,14 +1,19 @@
 #!/usr/bin/env node
-// MAS slice-graph checker: flat JSON array of lanes {id, level, targets}.
-// Same-level lanes must not share a target; reuse at a later level is a legal
-// serialised dependency. Usage: check-slices.mjs '<json>' | @<path> | --help.
+// MAS slice-graph checker: flat JSON array of lanes {id, level, targets, mode?}.
+// Same-level write lanes must not share a target; reuse at a later level is a
+// legal serialised dependency. Read lanes only observe, so they take part in
+// neither check. Usage: check-slices.mjs '<json>' | @<path> | --help.
 // Zero dependencies, ESM, node: builtins only.
 
 import fs from "node:fs";
 const USAGE =
   "usage: check-slices.mjs <lanes-json | @<path>> | check-slices.mjs -h\n" +
-  "  <lanes-json>  JSON array of {id, level, targets}\n" +
-  "  @<path>       read the JSON array from a file";
+  "  <lanes-json>  JSON array of {id, level, targets, mode?}\n" +
+  "  @<path>       read the JSON array from a file\n" +
+  '  mode          "write" (default): repo-relative, non-empty targets,\n' +
+  '                overlap-checked. "read": observe-only, so absolute,\n' +
+  '                ".."-bearing or empty target lists are allowed and\n' +
+  "                the lane never takes part in overlap detection";
 const isStr = (v) => typeof v === "string" && v.length > 0;
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isAbs = (p) => p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p);
@@ -27,20 +32,28 @@ function check(lanes) {
     else ids.add(id);
     const lvl = Number.isInteger(lane.level) && lane.level >= 0 ? lane.level : null;
     if (lvl === null) findings.push(`shape ${who}.level must be an integer >= 0`);
-    if (!Array.isArray(lane.targets) || lane.targets.length === 0)
-      return void findings.push(`shape ${who}.targets must be a non-empty array`);
+    const mode = lane.mode === undefined ? "write" : lane.mode;
+    const readOnly = mode === "read";
+    if (!readOnly && mode !== "write")
+      findings.push(`bad-mode ${who}.mode must be "read" or "write"`);
+    if (!Array.isArray(lane.targets) || (lane.targets.length === 0 && !readOnly))
+      return void findings.push(
+        `shape ${who}.targets must be ${readOnly ? "an array" : "a non-empty array"}`
+      );
     const own = new Set();
     for (const t of lane.targets) {
       if (!isStr(t)) {
         findings.push(`shape ${who} target must be a non-empty string`);
         continue;
       }
-      if (isAbs(t)) findings.push(`shape ${who} target "${t}" must be repo-relative`);
-      else if (t.split(/[\\/]/).includes(".."))
-        findings.push(`shape ${who} target "${t}" must not contain ".."`);
+      if (!readOnly) {
+        if (isAbs(t)) findings.push(`shape ${who} target "${t}" must be repo-relative`);
+        else if (t.split(/[\\/]/).includes(".."))
+          findings.push(`shape ${who} target "${t}" must not contain ".."`);
+      }
       if (own.has(t)) findings.push(`shape ${who} duplicate target "${t}"`);
       own.add(t);
-      if (lvl === null) continue;
+      if (readOnly || lvl === null) continue;
       if (!byLevel.has(lvl)) byLevel.set(lvl, new Map());
       const m = byLevel.get(lvl);
       if (!m.has(t)) m.set(t, []);

@@ -6,6 +6,17 @@ A passed lane reaches the operator as a copy-pasteable block, never as a commit 
 
 The operator runs every `git commit`. The orchestrator writes the block and stops. Two reasons: the pre-commit hook reads the operator's machine state, and HITL-5 makes acceptance the operator's call. `git add` and `git commit` are not in the shell deny list, so an agent could run them; it must not unless asked.
 
+## Commit protocol (cowork)
+
+The permission layer prompts on `git commit` and `git push`; the prompt is a gate, not a rubber stamp. Everything below governs the moments around it.
+
+- **CP-1 Never batch.** `git add`, `git commit`, `git push` are each issued as their own step. Never inside a batched program, a loop, or a compound command with other work.
+- **CP-2 Before asking.** Put all three on screen first: (a) the changed-file list from `git status --porcelain -uall`, (b) a one-line-per-file summary of what changed and why, (c) the exact commit message proposed. No commit prompt until all three are visible.
+- **CP-3 Approval is per commit.** It does not carry to a later commit, a push, or a different branch. Ask again each time.
+- **CP-4 `git push` is egress.** It needs its own explicit approval, in the same turn as the push, after the commit exists, never as a follow-on in the same command.
+- **CP-5 Denied or unanswered means `PARTIAL`.** The lane ends as `PARTIAL` with the pending change list. Do not retry, do not amend, do not reset.
+- **CP-6 No blanket adds.** Never `git add -A`, never `git add .`. List explicit paths.
+
 ## When
 
 Only after the Step 4 gate passed, Step 5 Sufficiency passed, and the Auto Report is written. Never as a way to save unverified work.

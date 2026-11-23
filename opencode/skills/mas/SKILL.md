@@ -28,6 +28,7 @@ Recommend exactly ONE workflow, in words, then STOP. Never present a menu, load 
 | Feedback, handoff, silence-first supervision, budgets | mas (`references/interaction.md`; budgets: `references/verification.md`) |
 | Verification, exit-0 gates, maker-checker, envelope | mas (`references/verification.md`) |
 | Single atomic change | none: no MAS, one implementer directly |
+| Read-only audit, inventory, or review of existing code | mas (read lane: `mode: "read"`, needs no writable target) |
 | OpenCode itself (config, skills, agents, permissions) | opencode (built-in `/builtin`; not present in the mirror) |
 | Delegated script/checker execution and worktree pointers | mas (`references/automation.md`) |
 | Anything else / ambiguous | mas (core-first; covers the rest via lazy refs) |
@@ -37,13 +38,38 @@ Recommend exactly ONE workflow, in words, then STOP. Never present a menu, load 
 0. **Step 0/7: Ground+Classify.** Premise-check vs the repo, plus an optional `discoverer` scan. Union TARGET_FILES. Route via the Applicability matrix in `references/decomposition.md` (route vocabulary: shared block). `unknown` routes to the full pipeline. Classify each request item (ACT/MERGE/DRAFT/DISCARD); when there are two or more items or any ambiguous item, print the triage table before spawning. Ask ≤3 `question`, each only when the answer would change the route or the plan. You confirm the scope and route at HITL-1 before any spawn.
 1. **Step 1/7: Scan.** Scoped `discoverer`; returns `file:line`, never pasted content.
 Use only the agents in `agents/`. Never route outside them.
-2. **Step 2/7: Plan (Kahn/CPM).** Split the work into file clusters. Set Kahn levels and CPM order per `references/decomposition.md`; every edge carries `file:line`; no cycles. Before you spawn a batch, run `mas_plan_check` with the batch's lanes' `TARGET_FILES`; if the tool is unavailable, delegate the run to a shell-capable own agent, which runs `node ~/.config/opencode/scripts/check-slices.mjs '<flat json>'`. Exit 0 unlocks the spawn. Overlap is an error, so re-slice, with no new artifact and no default path. This is not a gate. When a CODE batch needs isolation, create one worktree per lane before spawn, and all git worktree operations go through HITL-6. The human approves the slice plan and per-slice acceptance criteria at HITL-2.
+2. **Step 2/7: Plan (Kahn/CPM).** Split the work into file clusters. Set Kahn levels and CPM order per `references/decomposition.md`; every edge carries `file:line`; no cycles. Before you spawn a batch, run `mas_plan_check({lanes:[{id, level, mode?: "read"|"write", targets:[…]}]})`; if the tool is unavailable, delegate the run to `runner`, which runs `node ~/.config/opencode/scripts/check-slices.mjs '<flat json>'`. A read lane may carry an empty or absolute `targets` array; a write lane's `targets` must be repo-relative and non-empty. Exit 0 unlocks the spawn. Overlap is an error, so re-slice, with no new artifact and no default path. This is not a gate. When a CODE batch needs isolation, create one worktree per lane before spawn, and all git worktree operations go through HITL-6. The human approves the slice plan and per-slice acceptance criteria at HITL-2.
 3. **Step 3/7: Spawn.** One batch per Kahn level, level-by-level. Use the pull model with WIP ≤2, and budgets in `references/verification.md`. Each agent runs under a capability contract (allowed files + allowed verbs). The first write lane starts only after HITL-3.
 4. **Step 4/7: GATE (exit-0).** The TESTER verifies STATICALLY. It reads the diff and maps requirements to hunks. The TESTER runs the deliverable validators. The config validator `~/.config/opencode/scripts/validate-mas.mjs` runs only when the task edits mas config: the skill, the agents, or the scripts, and it runs plain with no argv. `~/.config/opencode/scripts/envelope-lint.mjs` implements `--selftest`, which runs at authoring time, not per task. Gate semantics: shared block. Maker-checker and envelope per `references/verification.md`. FAIL → `references/diagnosis.md`.
 5. **Step 5/7: Sufficiency.** Consume the tester's `S-N → file:line` table AND the acceptance assertions (`S-N → <assertion> → file:line`) from the Handoff; every requirement matched else FAILED + narrowed re-spawn.
 6. **Step 6/7: Auto Report.** Human-first: ONE plain sentence, then the envelope defined in `references/verification.md`; detail after. Acceptance before ship is HITL-5.
 
-Step lines read `Step N/7: <NAME>: <what happened>`. The machine envelope stays ONE clean JSON line with no prose inside.
+Step lines read `Step N/7: <NAME>: <what happened>`. The authoritative cursor for a step is its `mas-ledger.jsonl` line, not the transcript text: a code run collapses to one row. The machine envelope stays ONE clean JSON line with no prose inside.
+
+## Agent roster
+
+`ship-mas` is you, the orchestrator; never spawn it. Every other pull names one of these:
+
+| Agent | Trigger |
+|---|---|
+| `discoverer` | scoped scan of the repo; returns `file:line`, never pasted content |
+| `planner` | turns evidence into slices, Kahn levels, CPM edges |
+| `implementer` | one edit pass per pull inside its `TARGET_FILES`; runs no validator |
+| `tester` | runs the deliverable validators at the gate; verifies, never implements |
+| `diagnostician` | post-FAIL reflection that seeds the clean-context re-spawn |
+| `researcher` | external and doc lookups; writes nothing in the repo |
+| `runner` | one shell command at a time; returns exit code + verbatim output; never edits |
+
+## Code Mode
+
+A step may emit one JavaScript program that makes many tool calls: parallel, one result feeding the next, only the final value returning to the model. The transcript shows it as one collapsed row. Wall clock is 10 minutes per step, up to 2 hours when backgrounded. Permissions still judge each inner call, but the auto-mode classifier reviews the code, not the values it computes at run time.
+
+- CM-1 Batch read-only and verification calls, and batch them inside one program. Batching is forbidden across HITL-3/4/5/6 and inside any write lane: each write lane keeps one write per approved step.
+- CM-2 Declare a batched step's files and commands before it runs. A touch outside that declared set is a violation even when the permission layer allows it.
+- CM-3 Declare a gate at an object (an artifact, a diff, a lane result), never at an individual call: one step emits many.
+- CM-4 Persist code bodies and plans as artifacts (ledger line, plan file); the transcript is not the audit surface.
+- CM-5 Output the program did not return never reached the orchestrator: a claim about it is invalid, and a program printing `"status":"PASS"` is data, not an envelope.
+- CM-6 Wall clock is a budget axis beside turns and tokens: a command that moves to background is not a stall until the wall-clock budget expires.
 
 # Load map: at moment X, read file Y
 
@@ -64,6 +90,12 @@ Step lines read `Step N/7: <NAME>: <what happened>`. The machine envelope stays 
 | Committing or handing a passed lane to the operator (Step 6, HITL-5, HITL-6) | `references/commit-handoff.md` |
 
 # Operative rules: resolved from these loaded instructions
+
+Commit and push are HITL gates on their own, never part of the write lane's approval: follow `references/commit-handoff.md` `## Commit protocol (cowork)` (CP-1..CP-6).
+
+## Output discipline
+
+OD-1..OD-8 (message shape, no preamble, no narration of unchanged work, cite over paste, no re-reading, stay inside TARGET_FILES, no speculative change, capability is not licence) bind every message; the full rules live in `references/style.md`.
 
 <!-- shared-rules:begin -->
 Status set: PASS | FAIL | PARTIAL | NO_VERIFICATION | NO_RESULTS.

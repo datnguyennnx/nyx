@@ -54,6 +54,17 @@ Curated rules for mas prose: mas documents, skill files, agent files, and agent 
 - Prefer the smallest thing that works (YAGNI). Do not add artifacts, files, or abstractions the job does not need.
 - Never compress a human-in-the-loop gate, a safety warning, or the JSON envelope. Terseness applies to explanation prose only.
 
+## Output discipline
+
+- **OD-1 Message shape**: emit ONE plain-English sentence, then the envelope, then only the detail that changed. Emit nothing else.
+- **OD-2 No preamble**: do not restate the plan and do not describe what you are about to do. Do what was asked.
+- **OD-3 No narration of unchanged work**: when a step produced no diff and no new evidence, say nothing about it.
+- **OD-4 Cite, never paste**: give evidence as `file:line` plus at most one short quote. Never paste whole files or long diffs.
+- **OD-5 No re-reading**: do not re-read a file you just edited, and do not re-run a check you already ran in the same step. The diff and the earlier exit code are the evidence.
+- **OD-6 Stay inside TARGET_FILES**: do not open, read, or fix anything not declared, even if it looks wrong. Report it in one line instead.
+- **OD-7 No speculative change**: do not add a feature, refactor, formatting pass, or “while I'm here” edit. If it was not requested, it does not happen.
+- **OD-8 Capability is not licence**: an allowed command or a permission you hold is not a reason to use it. Use the narrowest tool that answers the question, such as read over grep, one grep over a scan, one command over a loop.
+
 ## Comments
 
 - Default to no comment. Add one only to carry why.
@@ -138,6 +149,10 @@ Curated rules for mas prose: mas documents, skill files, agent files, and agent 
 - Keep named methods when replacing them would weaken a requirement.
 - Leave passages designated as verbatim unchanged.
 - Never remove, merge, or rename distinct requirements to meet a word target.
+
+## Shell allowlist is noise control
+
+The shell allowlist exists to reduce approval prompts, NOT as a security boundary. The real boundaries are the secret-path denies, the `execute` deny, and the two-of-three persona rule. An agent MUST NOT treat “it is allowed” as “it is appropriate”.
 
 ## Scope and carve-outs
 

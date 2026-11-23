@@ -14,7 +14,7 @@ Idle agents steal from loaded queues. Keep batches balanced, and keep same-level
 
 # Supervision
 
-Silence-first: speak on batch stop, escalation, and handoff. Steer in ≤3 sentences. The `Step N/7` status lines in the transcript ARE the resume cursor. Resume from them, never from a truncated transcript.
+Silence-first: speak on batch stop, escalation, and handoff. Steer in ≤3 sentences. **CURSOR**: the authoritative resume cursor is `mas-ledger.jsonl` at the repo root — one JSON line per step, `{step, lane, level, status, evidence}`, appended by the orchestrator, append-only. The `Step N/7` status lines are a human-readable mirror, never the cursor. Never resume from a truncated transcript.
 
 Gates sit at points of consequence (first write, ship, destructive). An unanswered gate denies by default.
 
@@ -23,6 +23,8 @@ Declared pause points are the HITL (human-in-the-loop) gates in `~/.config/openc
 # Risk classes and escalation
 
 Classify every capability into exactly one class. The classes are `read` (observing), `write` (mutating a file), and `execute` (running a command or reaching the network).
+
+**TWO-OF-THREE**: a persona MAY hold at most two of {read of private data, untrusted input, egress (fetch, webfetch, websearch, or shell with network)}. A reader that also holds egress MUST be split into two personas.
 
 When a capability's class is not obvious, escalate to the operator. Never guess downward. Deny any capability you cannot classify rather than assume it safe.
 
@@ -40,7 +42,7 @@ Feedback → re-entry is the ONLY statement of each rule:
 
 Budget, oscillation, re-spawn seeding, and retry cap are in `~/.config/opencode/skills/mas/references/verification.md` Retry budget + Loop budget. That file owns the numeric budgets and caps; interaction.md only consumes them and defines no retry numbers of its own. Bounds are in `~/.config/opencode/skills/mas/references/decomposition.md` Breadth rule. Autocycle is in `~/.config/opencode/skills/mas/references/diagnosis.md` Failure patterns.
 
-Never stall on a bare question. A stall is FAILED the same turn. Ask a clarifying question only when the answer would change the route or the plan. Otherwise proceed. A named artifact absent from a scan is a scope question, not a license to reinterpret. Surface it before proceeding.
+**STALL-BUDGET**: a stall that outlives the wall-clock budget is FAILED. A command that moves to the background — opencode v2.3.1 no longer kills on timeout — is NOT a stall until that budget expires. Never stall on a bare question. Ask a clarifying question only when the answer would change the route or the plan. Otherwise proceed. A named artifact absent from a scan is a scope question, not a license to reinterpret. Surface it before proceeding.
 
 The retry cap is owned by `~/.config/opencode/skills/mas/references/verification.md` Retry budget. A question that does not change the route or the plan is not asked. Confirm-when-unsure: if information is insufficient, spawn a scoped discoverer or researcher, and never guess. If you weaken a gate, restore the baseline. Then re-spawn per `~/.config/opencode/skills/mas/references/verification.md` Retry budget and `~/.config/opencode/skills/mas/references/diagnosis.md` Failure patterns.
 

@@ -8,8 +8,10 @@
 //   3. references/... and skills/... links resolve (file dir, then repo root)
 //   4. skills/mas/SKILL.md, skills/mas/references/interaction.md, agents/ship-mas.md
 //      use the current step phrasing; the retired loop-range and step-count forms are rejected
-//   5. permission ordering (LAST-match-wins => deny-first): flag same-action
-//      allow shadowed by a later broad "*" deny or identical-pattern deny
+//   5. permission ordering is deliberately NOT judged: matching is
+//      last-match-wins, so a broad `external_directory *` deny before a
+//      narrower `external_directory ~/.config/opencode/** allow` is correct
+//      and the ordered array is accepted exactly as written.
 //   6. absolute paths in skills/** + agents/**: only absolute
 //      `~/.config/opencode/{scripts,skills}/…`; agents must not use
 //      `references/`, `./`, `repo opencode/`, or bare `scripts/`|`skills/`
@@ -44,6 +46,27 @@
 //      `{package}` objects, and every plugin entry file in plugins/ is
 //      non-empty; a file importing `@opencode/plugin` needs that package
 //      installed either in the repo or in the global config root.
+//  16. egress persona policy (two-of-three): `researcher` is the only agent
+//      that holds network egress, so it must NOT deny `webfetch` or
+//      `websearch`, and every other agent must deny both.
+//  17. git ask gate: `git commit` and `git push` each need a shell `ask`, and
+//      that ask must sit after every shell `git` allow, because matching is
+//      last-match-wins and an earlier ask would be overridden.
+//  18. shell allowlist breadth: no shell `allow` may be `*` or a bare `node`
+//      command; only the three validator script paths, the read-only git
+//      verbs, and the plain read-only utilities (cd, echo, pwd, shasum, test,
+//      true) are narrow enough to allow.
+//  19. grep scope: the `grep` rule with resource `*` must exist and be either
+//      `ask`, or `allow` with the secret-path grep deny set intact and placed
+//      after it. An `allow` is safe only that way: matching is
+//      last-match-wins, so the 18 secret denies are what actually protect.
+//  20. git diff hole: `git diff --no-index` escapes the repo and reads any
+//      path, so its shell deny must follow the `git diff*` allow
+//      (last-match-wins).
+//  21. read/glob/edit fallback order: the `*` fallback of each action must be
+//      `ask` and precede that action's last scoped allow (a resource containing
+//      `/`), because last-match-wins otherwise lets the fallback override every
+//      scoped allow and prompt on every edit.
 //
 // Prints one `file:line reason` line per finding, a per-rule count, then a
 // final `findings:N` line; exit 1 on any finding, 0 when clean.
@@ -228,7 +251,6 @@ function checkAgent(abs) {
   const entries = permEntries(fm);
   if (entries !== null) {
     for (const e of entries) validatePerm(abs, e);
-    checkPermOrder(abs, entries.map((e) => ({ ...permFields(e.parts.join(" ")), line: e.line })));
   } else if (byKey.has("permissions")) {
     report(abs, byKey.get("permissions").line, "permissions is not a list of {action,resource,effect}", "agent-frontmatter");
   }
@@ -516,7 +538,6 @@ function checkLinks(abs) {
   });
 }
 
-// --- check A: permission ordering (LAST-match-wins => deny-first) -----------
 function permFields(blob) {
   const fields = {};
   const re = /(action|resource|effect):\s*("[^"]*"|'[^']*'|\S+)/g;
@@ -524,50 +545,10 @@ function permFields(blob) {
   while ((m = re.exec(blob))) fields[m[1]] = m[2].replace(/^["']|["']$/g, "");
   return fields;
 }
-// True when a later `ask` resource re-matches (a subset of) an earlier `deny`
-// resource, so last-match-wins lets the ask shadow the deny. Mirrors the
-// equality/`*` rule of the allow check and extends it with a glob-prefix test
-// (a general `curl *` deny is shadowed by a narrower `curl *127.0.0.1...*` ask).
-function resourceShadows(denyRes, askRes) {
-  const d = String(denyRes || "");
-  const a = String(askRes || "");
-  if (!d || !a) return false;
-  if (d === "*" || a === "*") return true;
-  if (d === a) return true;
-  const prefix = d.replace(/\*+$/, "");
-  return prefix.length > 0 && a.startsWith(prefix);
-}
-function checkPermOrder(abs, list) {
-  for (let j = 0; j < list.length; j++) {
-    const d = list[j];
-    if (d.effect !== "deny" || !d.action) continue;
-    for (let i = 0; i < j; i++) {
-      const a = list[i];
-      if (a.effect !== "allow" || a.action !== d.action) continue;
-      if (d.resource === "*" || (a.resource && d.resource === a.resource)) {
-        const pat = d.resource === "*" ? "* deny" : `${d.resource} deny`;
-        report(abs, a.line, `shadowing: ${a.action} allow before ${pat}`, "perm-order");
-        break;
-      }
-    }
-  }
-  // LAST-match-wins also means an `ask` placed AFTER a `deny` for the same
-  // action re-opens what the deny closed; report the shadow so the deny-first
-  // ordering invariant holds for every effect, not just `allow`.
-  for (let j = 0; j < list.length; j++) {
-    const a = list[j];
-    if (a.effect !== "ask" || !a.action) continue;
-    for (let i = 0; i < j; i++) {
-      const d = list[i];
-      if (d.effect !== "deny" || d.action !== a.action) continue;
-      if (resourceShadows(d.resource, a.resource)) {
-        const pat = d.resource === "*" ? "* deny" : `${d.resource} deny`;
-        report(abs, a.line, `shadowing: ${a.action} ask after ${pat}`, "perm-order");
-        break;
-      }
-    }
-  }
-}
+
+// The array is read in order and never reordered or judged for ordering: the
+// match rule is last-match-wins, so a broad deny followed by a narrower allow
+// is the correct expression of a scoped reopening.
 function checkJsonPerms(abs) {
   const text = readText(abs);
   if (text === null) return;
@@ -577,22 +558,17 @@ function checkJsonPerms(abs) {
   } catch {
     return;
   }
+  const at = topLevelKeyLines(text).get("permissions") || 1;
   const arr = data && data.permissions;
-  if (!Array.isArray(arr)) return;
+  if (!Array.isArray(arr)) {
+    report(abs, at, '"permissions" must be an array of {action,resource,effect}', "perm-shape");
+    return;
+  }
   const lines = text.split(/\r?\n/);
   const actionLines = [];
   lines.forEach((ln, i) => {
     if (/"action"\s*:/.test(ln)) actionLines.push(i + 1);
   });
-  checkPermOrder(
-    abs,
-    arr.map((e, k) => ({
-      action: String((e && e.action) || ""),
-      resource: String((e && e.resource) || ""),
-      effect: String((e && e.effect) || ""),
-      line: actionLines[k] || 1,
-    })),
-  );
   arr.forEach((e, k) => {
     const action = String((e && e.action) || "");
     if (isForbiddenAction(action)) {
@@ -768,9 +744,12 @@ function checkPermissionCoverage(abs) {
   } catch {
     return;
   }
-  const arr = data && data.permissions;
-  if (!Array.isArray(arr)) return;
   const at = topLevelKeyLines(text).get("permissions") || 1;
+  const arr = data && data.permissions;
+  if (!Array.isArray(arr)) {
+    report(abs, at, '"permissions" must be an array of {action,resource,effect}', "perm-shape");
+    return;
+  }
   const denies = arr.filter((e) => e && e.effect === "deny");
   for (const req of REQUIRED_DENIES) {
     const ok = denies.some(
@@ -787,7 +766,8 @@ function checkPermissionCoverage(abs) {
 
 // --- check G: orchestrator-only capabilities ---------------------------------
 // `skill` and `subagent` are globally allowed and held by the primary
-// orchestrator alone; every subagent file must deny both. Reuses the shared
+// orchestrator alone; every subagent file must deny both, except that the agent
+// which loads a protocol skill (researcher) may hold `skill`. Reuses the shared
 // frontmatter helpers (frontmatter/permEntries/permFields) and the trailing-
 // comma normalisation, because the inline entry form otherwise yields
 // `action === "skill,"` and a false negative.
@@ -806,9 +786,12 @@ function checkOrchestratorOnly(abs) {
   });
   const keyLine = topKeys(fm).find((k) => k.key === "permissions");
   const at = (keyLine && keyLine.line) || 1;
+  const loadsProtocolSkill = path.basename(abs, ".md") === "researcher";
   for (const action of ["skill", "subagent"]) {
     const denied = perms.find((p) => p.action === action && p.effect === "deny");
     if (mode === "subagent") {
+      // researcher loads its protocol skill before its first query; the deny stays for every other subagent
+      if (loadsProtocolSkill && action === "skill") continue;
       if (!denied) report(abs, at, `subagent must deny ${action}`, "orchestrator-only");
     } else if (denied) {
       report(abs, denied.line, `primary must hold ${action}`, "orchestrator-only");
@@ -817,11 +800,14 @@ function checkOrchestratorOnly(abs) {
 }
 
 // --- check H: shell policy ---------------------------------------------------
-// Nothing is pre-approved: no `shell` entry in opencode.json may have effect
-// `allow`, and the broad `shell *` entry must be `ask` so the capability is
-// never silently open. Permission matching is LAST-match-wins, so a later
-// `shell *` allow would win over everything; this check fails on any shell
-// allow at all. It also requires a `shell` deny for every destructive,
+// A shell `allow` is acceptable only for the exact read-only git prefixes, the
+// exact plain read-only utilities (navigation, printing, hashing, file tests),
+// and the three validator script invocations listed below; every other shell
+// allow is a finding, as is any allow resource that smuggles a shell operator.
+// The broad `shell *` entry must be `ask` so the capability is never silently
+// open.
+// Permission matching is LAST-match-wins, so a later `shell *` allow would win
+// over everything. It also requires a `shell` deny for every destructive,
 // egress or interpreter resource, keeps the primary orchestrator denying
 // shell, and keeps subagents from denying it. Reuses the shared frontmatter
 // helpers (frontmatter/permEntries/permFields) and the trailing-comma
@@ -841,6 +827,22 @@ const SHELL_REQUIRED_DENIES = new Set([
 ]);
 
 function checkShellPolicy(abs) {
+  const SHELL_ALLOW_GIT = new Set([
+    "git status*", "git diff*", "git log*", "git show*", "git worktree list*",
+    "git rev-parse*", "git ls-files*", "git blame*", "git stash list*",
+    "git remote -v*",
+  ]);
+  const SHELL_ALLOW_PLAIN = new Set([
+    "cd *", "echo *", "pwd", "shasum *", "test *", "true",
+  ]);
+  const SHELL_ALLOW_SCRIPT =
+    /^node (?:~|\/Users\/[^ ]*)\/\.config\/opencode\/scripts\/[A-Za-z0-9._-]+\.mjs\*$/;
+  const SHELL_ALLOW_INJECTION = /[;&|<>`]|\$\(/;
+  const allowed = (resource) =>
+    SHELL_ALLOW_GIT.has(resource) ||
+    SHELL_ALLOW_PLAIN.has(resource) ||
+    SHELL_ALLOW_SCRIPT.test(resource);
+
   const text = readText(abs);
   if (text === null) return;
   let data;
@@ -849,16 +851,30 @@ function checkShellPolicy(abs) {
   } catch {
     return;
   }
-  const arr = data && data.permissions;
   const at = topLevelKeyLines(text).get("permissions") || 1;
-  const list = Array.isArray(arr) ? arr : [];
-  for (const e of list) {
+  const arr = data && data.permissions;
+  if (!Array.isArray(arr)) {
+    report(abs, at, '"permissions" must be an array of {action,resource,effect}', "perm-shape");
+    return;
+  }
+  for (const e of arr) {
     if (!e || e.action !== "shell" || e.effect !== "allow") continue;
     const resource = String((e && e.resource) || "");
-    report(abs, at, `shell allow must not exist: ${resource}`, "shell-policy");
+    if (SHELL_ALLOW_INJECTION.test(resource)) {
+      report(abs, at, `shell-allow-injection: ${resource}`, "shell-allow-injection");
+      continue;
+    }
+    if (!allowed(resource)) {
+      report(
+        abs,
+        at,
+        `shell allow must not exist: ${resource} (not in the approved allowlist)`,
+        "shell-policy",
+      );
+    }
   }
 
-  const askDefault = list.some(
+  const askDefault = arr.some(
     (e) =>
       e && e.action === "shell" && e.effect === "ask" &&
       String((e && e.resource) || "") === "*",
@@ -868,7 +884,7 @@ function checkShellPolicy(abs) {
   }
 
   for (const resource of SHELL_REQUIRED_DENIES) {
-    const ok = list.some(
+    const ok = arr.some(
       (e) =>
         e && e.action === "shell" && e.effect === "deny" &&
         String((e && e.resource) || "") === resource,
@@ -895,6 +911,250 @@ function checkShellPolicy(abs) {
       if (!denied) report(f, pat, "primary must deny shell", "shell-policy");
     } else if (mode === "subagent" && denied) {
       report(f, denied.line, "subagent must not deny shell", "shell-policy");
+    }
+  }
+}
+
+// --- check L: grep scope -----------------------------------------------------
+// A grep permission's resource is the regex, not the path, so `grep *` is
+// either `ask` (per-call prompt, which is noise) or `allow` backed by the
+// secret-path deny set. The denies are the real protection: last-match-wins
+// means they must all follow the allow to be effective.
+const GREP_SECRET_DENIES = [
+  "**/*.env*", "**/*secret*", "**/*credential*", "**/*.pem", "**/*.key",
+  "**/.ssh/**", "**/.aws/**", "**/.gnupg/**", "**/service.json",
+  "**/auth.json",
+];
+const GREP_MIN_SECRET_DENIES = 18;
+
+function checkGrepScope(abs) {
+  const text = readText(abs);
+  if (text === null) return;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return;
+  }
+  const at = topLevelKeyLines(text).get("permissions") || 1;
+  const arr = data && data.permissions;
+  if (!Array.isArray(arr)) return; // shape is reported by the permission checks
+  const resource = (e) => String((e && e.resource) || "");
+  const ruleIndex = arr.findIndex(
+    (e) => e && e.action === "grep" && resource(e) === "*",
+  );
+  if (ruleIndex === -1) {
+    report(abs, at, "grep * rule missing", "grep-scope");
+    return;
+  }
+  const effect = arr[ruleIndex].effect;
+  if (effect === "ask") return;
+  if (effect !== "allow") {
+    report(abs, at, "grep * must be ask or allow", "grep-scope");
+    return;
+  }
+  const denies = [];
+  arr.forEach((e, i) => {
+    if (e && e.action === "grep" && e.effect === "deny") {
+      denies.push({ resource: resource(e), index: i });
+    }
+  });
+  const lastDeny = denies.length ? denies[denies.length - 1].index : -1;
+  if (denies.length < GREP_MIN_SECRET_DENIES || lastDeny <= ruleIndex) {
+    report(
+      abs,
+      at,
+      `grep * allow requires ${GREP_MIN_SECRET_DENIES} secret denies after it`,
+      "grep-scope",
+    );
+    return;
+  }
+  for (const secret of GREP_SECRET_DENIES) {
+    if (!denies.some((d) => d.resource === secret)) {
+      report(abs, at, `grep * allow requires deny for ${secret} after it`, "grep-scope");
+      return;
+    }
+  }
+}
+
+// --- check M: git diff hole --------------------------------------------------
+// `git diff --no-index` reads arbitrary paths, including outside the repo, so
+// its deny must follow the `git diff*` allow: last-match-wins.
+const GIT_DIFF_RESOURCE = "git diff --no-index*";
+
+function checkGitDiffHole(abs) {
+  const text = readText(abs);
+  if (text === null) return;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return;
+  }
+  const at = topLevelKeyLines(text).get("permissions") || 1;
+  const arr = data && data.permissions;
+  if (!Array.isArray(arr)) return; // shape is reported by the permission checks
+  const resource = (e) => String((e && e.resource) || "");
+  let allowIndex = -1;
+  let denyIndex = -1;
+  arr.forEach((e, i) => {
+    if (!e || e.action !== "shell") return;
+    if (e.effect === "allow" && resource(e) === "git diff*") allowIndex = i;
+    if (e.effect === "deny" && resource(e) === GIT_DIFF_RESOURCE) denyIndex = i;
+  });
+  if (denyIndex === -1 || denyIndex <= allowIndex) {
+    report(
+      abs,
+      at,
+      "git diff --no-index deny must follow the git diff allow",
+      "git-diff-hole",
+    );
+  }
+}
+
+// --- check N: read/glob/edit fallback order ---------------------------------
+// A `*` fallback decides everything the scoped allows do not cover, and
+// matching is last-match-wins: a fallback placed after a scoped allow wins
+// outright, so every scoped `edit` (and every read) prompts. The fallback must
+// therefore be `ask` and sit ahead of the last scoped allow of its own action.
+const FALLBACK_ACTIONS = ["read", "glob", "edit"];
+
+function checkFallbackOrder(abs) {
+  const text = readText(abs);
+  if (text === null) return;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return;
+  }
+  const at = topLevelKeyLines(text).get("permissions") || 1;
+  const arr = data && data.permissions;
+  if (!Array.isArray(arr)) return; // shape is reported by the permission checks
+  const actionLines = [];
+  text.split(/\r?\n/).forEach((ln, i) => {
+    if (/"action"\s*:/.test(ln)) actionLines.push(i + 1);
+  });
+  const resource = (e) => String((e && e.resource) || "");
+  for (const action of FALLBACK_ACTIONS) {
+    const fallbackIndex = arr.findIndex(
+      (e) => e && e.action === action && resource(e) === "*",
+    );
+    if (fallbackIndex === -1) {
+      report(abs, at, `${action} * fallback rule missing`, "fallback-order");
+      continue;
+    }
+    const line = actionLines[fallbackIndex] || at;
+    if (arr[fallbackIndex].effect !== "ask") {
+      report(abs, line, `${action} * must be ask`, "fallback-order");
+    }
+    let lastScopedAllow = -1;
+    arr.forEach((e, i) => {
+      if (!e || e.action !== action || e.effect !== "allow") return;
+      if (resource(e).includes("/")) lastScopedAllow = i;
+    });
+    if (lastScopedAllow !== -1 && fallbackIndex > lastScopedAllow) {
+      report(abs, line, `${action} * ask must precede scoped allows`, "fallback-order");
+    }
+  }
+}
+
+// --- check I: egress persona policy (two-of-three) --------------------------
+// Exactly one persona holds network egress. `researcher` must NOT deny the
+// channels; every other agent must, so no single agent can pair private-data
+// access with egress. Reuses the shared frontmatter helpers and the
+// trailing-comma normalisation (inline form yields `action === "webfetch,"`).
+const EGRESS_ACTIONS = ["webfetch", "websearch"];
+const EGRESS_PERSONA = "researcher";
+const EGRESS_RATIONALE = "egress persona policy (two-of-three)";
+
+function checkEgressPolicy(abs) {
+  const fm = frontmatter(abs);
+  if (!fm || !fm.ok) return;
+  const name = path.basename(abs, ".md");
+  const entries = permEntries(fm);
+  const norm = (v) => (typeof v === "string" ? v.trim().replace(/,$/, "") : v);
+  const perms = (entries || []).map((e) => {
+    const p = permFields(e.parts.join(" "));
+    return { action: norm(p.action), effect: norm(p.effect), line: e.line };
+  });
+  const keyLine = topKeys(fm).find((k) => k.key === "permissions");
+  const at = (keyLine && keyLine.line) || 1;
+  for (const action of EGRESS_ACTIONS) {
+    const denied = perms.find((p) => p.action === action && p.effect === "deny");
+    if (name === EGRESS_PERSONA) {
+      if (denied) {
+        report(abs, denied.line, `${EGRESS_PERSONA} must not deny ${action}: ${EGRESS_RATIONALE}`, "egress-policy");
+      }
+    } else if (!denied) {
+      report(abs, at, `missing deny ${action}: ${EGRESS_RATIONALE}`, "egress-policy");
+    }
+  }
+}
+
+// --- check J: git ask gate ---------------------------------------------------
+// Last-match-wins: a `git commit`/`git push` ask only gates the command when it
+// follows every shell `git` allow, since a later allow would win outright.
+const GIT_GATED = ["git commit", "git push"];
+
+function checkGitGate(abs) {
+  const text = readText(abs);
+  if (text === null) return;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return;
+  }
+  const at = topLevelKeyLines(text).get("permissions") || 1;
+  const arr = data && data.permissions;
+  if (!Array.isArray(arr)) return; // shape is reported by the permission checks
+  const resource = (e) => String((e && e.resource) || "");
+  let lastAllow = -1;
+  arr.forEach((e, i) => {
+    if (e && e.action === "shell" && e.effect === "allow" && resource(e).startsWith("git")) {
+      lastAllow = i;
+    }
+  });
+  for (const cmd of GIT_GATED) {
+    let lastAsk = -1;
+    arr.forEach((e, i) => {
+      if (e && e.action === "shell" && e.effect === "ask" && resource(e).startsWith(cmd)) {
+        lastAsk = i;
+      }
+    });
+    if (lastAsk === -1) {
+      report(abs, at, `missing shell ask for ${cmd}`, "git-gate");
+    } else if (lastAsk <= lastAllow) {
+      report(abs, at, `shell ask for ${cmd} must follow every git allow`, "git-gate");
+    }
+  }
+}
+
+// --- check K: shell allowlist breadth ---------------------------------------
+// A `*` or bare-`node` shell allow reopens the whole capability. The three
+// validator script paths are the only legitimate `node` allows; the read-only
+// git verbs are legitimate but never wildcard.
+const VALIDATOR_ALLOW_PREFIX = "node ~/.config/opencode/scripts/";
+
+function checkShellAllowlist(abs) {
+  const text = readText(abs);
+  if (text === null) return;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return;
+  }
+  const at = topLevelKeyLines(text).get("permissions") || 1;
+  const arr = data && data.permissions;
+  if (!Array.isArray(arr)) return;
+  for (const e of arr) {
+    if (!e || e.action !== "shell" || e.effect !== "allow") continue;
+    const resource = String((e && e.resource) || "");
+    const bareNode = resource.startsWith("node ") && !resource.startsWith(VALIDATOR_ALLOW_PREFIX);
+    if (resource === "*" || bareNode) {
+      report(abs, at, `shell allow too broad: ${resource}`, "shell-allow-too-broad");
     }
   }
 }
@@ -984,6 +1244,12 @@ checkPluginsConfig(jsonFile);
 checkPermissionCoverage(jsonFile);
 for (const f of agentFiles) checkOrchestratorOnly(f);
 checkShellPolicy(jsonFile);
+checkGrepScope(jsonFile);
+checkGitDiffHole(jsonFile);
+checkFallbackOrder(jsonFile);
+checkGitGate(jsonFile);
+checkShellAllowlist(jsonFile);
+for (const f of agentFiles) checkEgressPolicy(f);
 for (const f of skillFiles) {
   checkSkill(f);
   checkSkillKeys(f);

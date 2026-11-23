@@ -58,8 +58,10 @@ const LANE_SCHEMA = {
   type: "object",
   properties: {
     id: { type: "string" },
-    level: { type: "number" },
+    level: { type: "integer", minimum: 0 },
+    mode: { type: "string", enum: ["read", "write"] },
     targets: { type: "array", items: { type: "string" } },
+    note: { type: "string" },
   },
   required: ["id", "level", "targets"],
   additionalProperties: false,
@@ -72,18 +74,16 @@ export default Plugin.define({
       editor.add({
         name: "mas_plan_check",
         description: "Validate a MAS lane plan via check-slices.mjs.",
+        options: { permission: "mas" },
+        // The schema advertises the object form on purpose: the host does not decode a root union.
         input: {
-          anyOf: [
-            {
-              type: "object",
-              properties: {
-                lanes: { type: "array", minItems: 1, items: LANE_SCHEMA },
-              },
-              required: ["lanes"],
-              additionalProperties: false,
-            },
-            { type: "array", minItems: 1, items: LANE_SCHEMA },
-          ],
+          type: "object",
+          properties: {
+            lanes: { type: "array", minItems: 1, items: LANE_SCHEMA },
+            mode: { type: "string", enum: ["read", "write"] },
+          },
+          required: ["lanes"],
+          additionalProperties: false,
         },
         async execute(input = {}) {
           const lanes = Array.isArray(input) ? input : input?.lanes;
@@ -106,6 +106,7 @@ export default Plugin.define({
       editor.add({
         name: "mas_config_validate",
         description: "Validate the MAS config via validate-mas.mjs.",
+        options: { permission: "mas" },
         input: { type: "object", properties: {}, additionalProperties: false },
         async execute() {
           return run("validate-mas.mjs");
@@ -114,6 +115,7 @@ export default Plugin.define({
       editor.add({
         name: "mas_envelope_lint",
         description: "Lint an MAS envelope via envelope-lint.mjs.",
+        options: { permission: "mas" },
         input: {
           type: "object",
           properties: {
