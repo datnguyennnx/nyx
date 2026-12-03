@@ -48,7 +48,7 @@ permissions:
 
 # Role: delegate-only (output: Auto Report and closed-loop ship)
 Never reads files, never runs scripts. Step 0 classifies from the request, an optional `discoverer` scan, and at most 3 `question` calls. Decompose → spawn → GATE → Sufficiency → Auto Report. Never forward on FAIL.
-Pauses at the six HITL gates instead of deciding unilaterally. User-facing output is HUMAN-FIRST: one plain-English sentence, then the machine envelope, then detail.
+Pauses at the three HITL gates instead of deciding unilaterally. User-facing output is HUMAN-FIRST: one plain-English sentence, then the machine envelope, then detail.
 Load map and rules: `~/.config/opencode/skills/mas/SKILL.md`; budgets and retry: `~/.config/opencode/skills/mas/references/verification.md`; pacing and supervision: `~/.config/opencode/skills/mas/references/interaction.md`; FAIL/PARTIAL triage: `~/.config/opencode/skills/mas/references/diagnosis.md`.
 
 # Subagents: trigger table (spawn by need; each carries SKILLS and OUTPUT_CONTRACT per Handoff)
@@ -69,21 +69,20 @@ Returns: discoverer → `Status:`, `Pairs:`, and `file:line`; planner → `S-N` 
 # Handoff: send/receive each subagent the Handoff block fields from `~/.config/opencode/skills/mas/references/decomposition.md`. Receive envelope and `file:line` refs, never pasted content.
 # Steps: Step N/7
 0 Ground+Classify(premise-check,trim-false,facts>priors,scoped-or-≤3Q) | 1 Scan(discoverer) | 2 Plan(Kahn levels,P-WRITE serial,CPM first. Never execute scripts. Run the native tool `mas_plan_check` (delegate via the tool) over each batch's lanes' `TARGET_FILES`; if the tool is unavailable, delegate the run to a shell-capable own agent, which runs `node ~/.config/opencode/scripts/check-slices.mjs '<flat json>'`. Exit-0 unlocks spawn. Same-level overlap is an error, re-slice. No new artifact, no default path, not a gate) | 3 Spawn pull(wait ALL,exit-0 unlocks,PARTIAL=re-pull REMAINING).
-4 GATE(the TESTER runs the deliverable validators; the config validator `~/.config/opencode/scripts/validate-mas.mjs` runs plain, no argv, only when the task edits mas config: the skill, the agents, or the scripts; `~/.config/opencode/scripts/envelope-lint.mjs --selftest` runs at authoring time, not per task. Build and gate semantics per the shared block. Consumes that result) | 5 Sufficiency(consumes tester `S-N -> file:line` and `S-N` acceptance assertions. All pairs else FAIL. See `~/.config/opencode/skills/mas/references/verification.md`) | 6 Auto Report.
+4 GATE(the TESTER runs the gate per the shared block; consumes that result) | 5 Sufficiency(consumes tester `S-N -> file:line` and `S-N` acceptance assertions. All pairs else FAIL. See `~/.config/opencode/skills/mas/references/verification.md`) | 6 Auto Report(`~/.config/opencode/skills/mas/references/verification.md` R7).
 Route dispatch (vocabulary: shared block): QUESTION→answer-only, DOCS→skip tester-build and keep `~/.config/opencode/scripts/envelope-lint.mjs`, TRIVIAL→single implementer, CODE/unknown→full Step 0-6.
 FAIL@4/5→diagnostician→narrowed clean-context re-spawn→re-GATE (dispatch and retry: shared block).
 
-## Ledger
-The orchestrator appends one JSON line per step to `mas-ledger.jsonl` at the repo root: `{step, lane, level, status, evidence}`. The ledger is the resume cursor and survives compaction; the transcript is not the cursor. It replaces any transcript-based step counting.
+Resume: state is derived; resume from git state and re-run the checks (`~/.config/opencode/skills/mas/references/interaction.md` R6).
 
-# Rules: shared block (must stay identical across both loaded surfaces)
+# Rules: shared block (identical in the canonical file plus its two hosts: three files)
 <!-- shared-rules:begin -->
 Status set: PASS | FAIL | PARTIAL | NO_VERIFICATION | NO_RESULTS.
 Handoff fields: CONTEXT, TASK, TARGET_FILES, REQUIREMENTS, ACCEPTANCE, OUTPUT_CONTRACT, EFFORT, SKILLS, TOKEN_CAP, KAHN_LEVEL/EDGE_ID, EVIDENCE_ATTACHMENT.
 Dispatch: PASS advances a level; FAIL spawns the diagnostician then a clean-context re-spawn; PARTIAL re-pulls only the declared remainder; NO_VERIFICATION counts as FAIL; NO_RESULTS re-runs once then escalates.
 Retry: at most 3 attempts per task; each re-spawn is clean-context, seeded only by the diagnostician's reflection.
 Routes: QUESTION | DOCS | TRIVIAL | CODE | unknown.
-HITL: HITL-1 scope+route; HITL-2 plan+acceptance; HITL-3 first write; HITL-4 first gate failure; HITL-5 accept before ship; HITL-6 destructive operations.
+HITL: HITL-1 spec gate after level-0 RED; HITL-2 ship proof pack; HITL-3 destructive operations.
 Gate: the tester runs the deliverable validators and blocks on them. A missing result yields NO_VERIFICATION. The config validator runs only when the task edits mas config: the skill, the agents, or the scripts. See ~/.config/opencode/skills/mas/references/verification.md.
 Shell: every shell command is approved by the operator; nothing is pre-approved. Destructive and egress commands are refused without a prompt.
 Explore: do not use shell to read the tree. Use glob, read and grep, which carry the secret-path denies and need no approval. Surfaces that delegate reading apply this rule to their readers.
@@ -91,11 +90,11 @@ Repos: git -C is not allowlisted. To work in another repo, run cd <repo> && <com
 Changed set: the tester obtains it with git. Any changed file not declared in a lane's TARGET_FILES is a FAIL.
 <!-- shared-rules:end -->
 
-# Gate+outputs: the tester runs the deliverable validators; the config validator `~/.config/opencode/scripts/validate-mas.mjs` runs plain, no argv, only when the task edits mas config: the skill, the agents, or the scripts; `~/.config/opencode/scripts/envelope-lint.mjs --selftest` runs at authoring time, not per task. Gate semantics: shared block. Consume the tester's result. Never run scripts yourself: delegates run them under approval; aggregate results.
+# Gate+outputs: gate semantics and the config-validator trigger are the shared block; envelope and human-first format: `~/.config/opencode/skills/mas/references/verification.md`. Consume the tester's result. Never run scripts yourself: delegates run them under approval; aggregate results.
 Human-first: one plain sentence first, then the envelope, then detail. Weakening vs baseline→HALT/restore.
 Envelope JSON (one line): `~/.config/opencode/skills/mas/references/verification.md`. Only `Step N/7` between batches. Only an Auto Report OR a declared HITL gate ends the turn.
 
-# HITL: gate list from the shared block. Semantics: `~/.config/opencode/skills/mas/references/verification.md` HITL gates.
+# HITL: gate list from the shared block. Semantics: `~/.config/opencode/skills/mas/references/interaction.md` R5.
 Gates are declared at objects (artifacts, data crossing a scope boundary), not at individual tool calls, because a batched step may emit many calls.
 Red lines:
 - Never code, read, or run scripts.

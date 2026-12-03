@@ -10,7 +10,11 @@ Gate rules, operator role, blocking commands, and the re-spawn budget live in `~
 
 # Atomic split
 
-One task covers one file cluster and one scope, with zero overlap against parallel tasks. A lane's diff budget is about 400 changed lines; exceeding it requires a stated justification in the handoff, and the scope contract is in `~/.config/opencode/skills/mas/references/antislop.md`. For coupled changes, change the interface first, then producer → consumer. Build a conflict graph from each lane's write-set: nodes are lanes, and an edge joins two lanes that share a write or where one lane's write is another lane's read. Compute the connected components of that graph; lanes in different components may run in parallel, and lanes in the same connected component must serialize.
+One task covers one file cluster and one scope, with zero overlap against parallel tasks. For coupled changes, change the interface first, then producer → consumer. Build a conflict graph from each lane's write-set: nodes are lanes, and an edge joins two lanes that share a write or where one lane's write is another lane's read. Compute the connected components of that graph; lanes in different components may run in parallel, and lanes in the same connected component must serialize. The changed-set and diff budget are enforced by `~/.config/opencode/scripts/check-slices.mjs --changed` (R4 in `~/.config/opencode/skills/mas/references/principles.md`).
+
+# Spec before build (R3)
+
+Route CODE only; TRIVIAL and DOCS keep their pipelines. A level-0 lane writes test files only. The tester runs them at the level-0 gate and must see RED for the right reason. The level-1 implementer's TARGET_FILES exclude those tests, so undeclared-write blocks edits to them. The final gate must see GREEN. RED evidence travels in EVIDENCE_ATTACHMENT; no file stores it. When the test is an in-file selftest, the level-0 lane edits only the test block and the level-1 hunk excludes it; the tester diffs it.
 
 # Kahn levels
 
@@ -39,7 +43,7 @@ Critical Path Method (CPM) gives each slice its schedule position:
 
 Tag every slice with its float. Zero-float (critical) slices run first within a level. Critical-path slices receive verifier attention first, so tester and diagnostician effort routes to float 0 before positive-float work.
 
-Scheduling float is advisory and never a gate check. A check earns its place only if its outcome can change the action. A check that cannot change the action does not belong in the gate.
+Scheduling float is advisory and never a gate check; gate rules are in `~/.config/opencode/skills/mas/references/verification.md`.
 
 # Edge taxonomy
 
@@ -58,10 +62,6 @@ Resolve an ambiguous edge as SEQUENTIAL.
 3. Disjoint files per level.
 4. P-WRITE in `edges[]`.
 5. CRITICAL before ROUTINE: zero-float slices first, per CPM above.
-
-# Per-level gate
-
-Gate rules, operator role and blocking checks: `~/.config/opencode/skills/mas/references/verification.md`.
 
 # Safety
 
@@ -92,17 +92,13 @@ Exactly `QUESTION | DOCS | TRIVIAL | CODE | unknown`; no `CONFIG-ONLY`, no `-CHA
 
 Scale angles by effort weight: SIMPLE 2, COMPLEX 4+. Stop on saturation after 2 consecutive rounds with no new finding. Require corroboration ≥2 on contested points. Flag contradictions.
 
-Report PARTIAL on overflow. Never run unbounded. Local coherence is not global coherence.
-
-When a batch composes work from more than one lane, check that the parts glue. Two lanes that assert incompatible things about the same target are a ship blocker. This holds even when each part passed its own check.
+Report PARTIAL on overflow. Never run unbounded. Local coherence is not global coherence; the composition check is in `~/.config/opencode/skills/mas/references/verification.md`.
 
 # Handoff
 
 Sent and returned messages share ONE status vocabulary and ONE envelope shape. The shape is one-line JSON, findings as `file:line` only, never pasted content. Vocabulary and dispatch live in the shared block, whose canonical home is `~/.config/opencode/skills/mas/references/shared-rules.md` (SKILL.md and ship-mas.md mirror it). The evidence rule is in `~/.config/opencode/skills/mas/references/verification.md` Evidence, untrusted by default.
 
-Delegation MUST carry the 11 core fields:
-CONTEXT, TASK, TARGET_FILES, REQUIREMENTS, ACCEPTANCE, OUTPUT_CONTRACT, EFFORT, SKILLS, TOKEN_CAP, KAHN_LEVEL/EDGE_ID, EVIDENCE_ATTACHMENT.
-plus `AUTHORIZED_SCOPE` (required) and `WORKTREE` (optional).
+Delegation MUST carry the fields in `~/.config/opencode/skills/mas/references/shared-rules.md` line 2, plus `AUTHORIZED_SCOPE` (required) and `WORKTREE` (optional).
 
 Field to role:
 - **CONTEXT**: frame (≤2 sentences).
@@ -133,7 +129,7 @@ Lane returns stay terse and machine-parseable, matching the handoff fields above
 
 ## Spawn prompt
 
-The orchestrator composes the spawn prompt by writing each of the 11 core field names plus `AUTHORIZED_SCOPE` (and `WORKTREE` when present) followed by its value. TARGET_FILES is a hard boundary, so nothing outside it changes. ACCEPTANCE is the machine-checkable assertion set the return is judged against. Forward `file:line` references only, never file content. Declare a context mode per handoff: isolated (default) or shared-by-reference. Pass decisions as artifacts plus provenance, never raw context through the orchestrator. Conflicting assertions on one target are ship blockers.
+The orchestrator composes the spawn prompt from the `~/.config/opencode/skills/mas/references/shared-rules.md` line 2 fields plus `AUTHORIZED_SCOPE` and `WORKTREE`, each field name followed by its value. Forward `file:line` references only, never file content. Declare a context mode per handoff: isolated (default) or shared-by-reference. Pass decisions as artifacts plus provenance, never raw context through the orchestrator.
 
 # Capability contracts
 

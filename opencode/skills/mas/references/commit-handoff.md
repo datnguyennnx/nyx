@@ -4,11 +4,11 @@ A passed lane reaches the operator as a copy-pasteable block, never as a commit 
 
 ## Who commits
 
-The operator runs every `git commit`. The orchestrator writes the block and stops. Two reasons: the pre-commit hook reads the operator's machine state, and HITL-5 makes acceptance the operator's call. `git add` and `git commit` are not in the shell deny list, so an agent could run them; it must not unless asked.
+The operator runs every `git commit`. The orchestrator writes the block and stops. Two reasons: the pre-commit hook reads the operator's machine state, and HITL-2 makes acceptance the operator's call. `git add` and `git commit` are not in the shell deny list, so an agent could run them; it must not unless asked.
 
 ## Commit protocol (cowork)
 
-The permission layer prompts on `git commit` and `git push`; the prompt is a gate, not a rubber stamp. Everything below governs the moments around it.
+Commit and push are operator-approved actions, not HITL gates. The permission layer prompts on `git commit` and `git push`; each prompt is a real approval, not a rubber stamp. Everything below governs the moments around it.
 
 - **CP-1 Never batch.** `git add`, `git commit`, `git push` are each issued as their own step. Never inside a batched program, a loop, or a compound command with other work.
 - **CP-2 Before asking.** Put all three on screen first: (a) the changed-file list from `git status --porcelain -uall`, (b) a one-line-per-file summary of what changed and why, (c) the exact commit message proposed. No commit prompt until all three are visible.
@@ -19,7 +19,7 @@ The permission layer prompts on `git commit` and `git push`; the prompt is a gat
 
 ## When
 
-Only after the Step 4 gate passed, Step 5 Sufficiency passed, and the Auto Report is written. Never as a way to save unverified work.
+Only after the gate passed, the Auto Report is written, and the operator accepted at HITL-2. Gate meanings are in `~/.config/opencode/skills/mas/references/interaction.md` R5. Never as a way to save unverified work.
 
 ## The block
 
@@ -35,6 +35,7 @@ git commit -m "feat(scope): lowercase imperative summary"
 - **Explicit paths only**: never `git add -A`, `git add .`, or a directory. The worktree routinely holds several uncommitted waves, and a blanket add captures another wave's half-finished work.
 - **Deletions** need `git rm` or `git add -u <path>`. A plain path for a removed file fails.
 - **One commit per concern.** Two concerns means two blocks, in order.
+- **State what stays uncommitted**, with the count and the untracked files named, because `git clean` erases them.
 
 ## Message
 
@@ -64,14 +65,6 @@ State the split as a table before the commands:
 | # | concern | why it cannot be smaller |
 |---|---|---|
 
-## What the block must state
-
-- the repo root in the `cd`,
-- every path that concern touched, and nothing else,
-- the message,
-- what stays uncommitted, with the count and the untracked files named, because `git clean` erases them,
-- any dirty file that no wave owns.
-
 ## When the hook rejects the commit
 
 Read the failing stage before changing anything.
@@ -84,8 +77,6 @@ Read the failing stage before changing anything.
 
 ## Anti-patterns
 
-- `git add -A`, for the reason above.
 - One large commit “to keep the history simple”: five concerns behind one message, and `git bisect` stops being useful.
-- A rename committed apart from its importers.
 - Committing before the gate “so the work is safe”: an unverified commit is worse than a dirty tree, because it looks green.
 - Running the commit for the operator without being asked.

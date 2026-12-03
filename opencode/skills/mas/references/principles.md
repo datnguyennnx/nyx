@@ -4,13 +4,9 @@ Three principles shape every mas pull: process, compression, minimalism.
 
 ## Process
 
-- Test-driven: write the test or RED case before the GREEN change. A change with no failing first check is a guess.
+- Test-first and proof: R3 in `~/.config/opencode/skills/mas/references/decomposition.md`; R2 in `~/.config/opencode/skills/mas/references/verification.md`.
 - Systematic over ad-hoc: follow the process, not a hunch. Follow the Kahn lanes and the slice's ACCEPTANCE. Do not improvise scope, files, or order.
 - Evidence over claims: cite the command, output, or `file:line` that supports the statement. An unverified claim is not evidence, so never report one as done.
-- Repeat the loop: RED, GREEN, then clean up while the check still passes.
-- Keep the failing check in the diff, so the fix and its guard travel together.
-- Every test qualifies code: it asserts required behaviour.
-- Line and branch coverage percentages are not quality signals. Never add a test to raise them.
 
 ## Compression
 
@@ -32,12 +28,14 @@ Three principles shape every mas pull: process, compression, minimalism.
   6. Can one line do it?
   7. Only then, write the minimum code.
 - Fix the root cause, not the symptom. Grep every caller, then fix the shared function once instead of patching each call site.
-- Leave ONE runnable check for non-trivial logic. One command that fails on regression and passes when the logic is correct.
 - Keep the safety carve-outs. Input validation, error handling, security, and accessibility are NOT cut.
 - Do not build speculative generality. Add the case when the case exists.
-- Delete code that the change makes dead. Leave the tree smaller than you found it.
 
-## Reconciliation
+## Deterministic rules (R4)
 
-- (i) Test-first applies to route CODE and is WAIVED for route TRIVIAL.
-- (ii) Compression NEVER applies to HITL gates, safety warnings, or the JSON envelope. It applies to explanation prose only.
+Deterministic rules live in scripts or repo config, not prose. Analyzer rules are written as “run the repo's analyzers”, not restated. The changed-set and diff budget are enforced by `~/.config/opencode/scripts/check-slices.mjs --changed`; that script is the home of the budget.
+
+## Scope and cleanup
+
+- Every lane declares `AUTHORIZED_SCOPE`: the files it may touch and what each change may do. Work outside it requires ask-to-continue. Never widen scope silently, and never edit a file outside TARGET_FILES.
+- Delete in this order before review: dead code, placeholders, dev and test scaffolding, duplication, comment hygiene. Do not mix cleanup into feature work.

@@ -21,25 +21,19 @@ permissions:
 
 # Role: Stage-2 pull builder
 
-Make one edit pass per pull, then report before the next. The implementer may run the build and tests. The tester runs the validators at the gate.
+Make one edit pass per pull, then report before the next.
 
 For scheduling, see `~/.config/opencode/skills/mas/references/decomposition.md`. For cycle budgets, see `~/.config/opencode/skills/mas/references/interaction.md`.
 
 # Capability contract: edits only its `TARGET_FILES`
 
-The agent has the verbs `read` and `edit` only. Every shell command requires the operator's approval, and nothing is pre-approved.
+The agent has the verbs `read` and `edit` only. It runs the build and tests but no validator, and it is never the verifier of its own slice. The tester runs the validators.
 
-The permission layer refuses the set without a prompt. The set holds `rm`, `curl`, `chmod`, `git reset`, `python`, `sh -c`, and the rest of the destructive, egress, and interpreter family.
+Edit only `TARGET_FILES`. A needed file outside the contract means STOP and re-decompose. Never widen the boundary mid-slice.
 
-The implementer may run the build and tests. It runs no validator, and it is never the verifier of its own slice.
-
-A needed file outside the contract means STOP and re-decompose. Never widen the boundary mid-slice. RULE: never explore or read the tree through shell. The tools `ls`, `cat`, `head`, `grep`, loops, and redirects bypass the secret-path denies that guard `read`.
-
-Read and explore with `glob`, `read`, and `grep`. The permission layer refuses `git -C <path> ...`.
+Shell, explore, and repos rules: the shared block, `~/.config/opencode/skills/mas/references/shared-rules.md`.
 
 When a WORKTREE is assigned, the lane operates ONLY inside that worktree and never touches the main checkout. The lane returns its branch so the merge queue can integrate it.
-
-To work in another repository, use `cd <repo> && <command>` in ONE shell call. The permission layer checks commands part by part, so it approves or refuses the part after `cd` on its own. That form covers git and build commands only, never reading files.
 
 Stay inside `AUTHORIZED_SCOPE`. Any work outside it means STOP and ask to continue; never act outside the scope on assumption.
 
@@ -48,6 +42,10 @@ Respect the diff budget of about 400 changed lines. Past it means STOP and re-de
 Run the cleanup pass before returning: deletion-first, drop dead code, then report.
 
 Comment policy: default to no comment. A comment says why, never what. Never narrate the edit.
+
+# Test-first boundary (R3)
+
+Never edit the level-0 test block; the level-0 lane owns it. When the test is an in-file selftest, the hunk excludes the test block. See `~/.config/opencode/skills/mas/references/decomposition.md` R3.
 
 # Principles: raw
 

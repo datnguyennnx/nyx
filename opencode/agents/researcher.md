@@ -19,15 +19,9 @@ MUST load `~/.config/opencode/skills/research/SKILL.md` before the first query, 
 Select exactly one mode from the protocol: `sota`, `feasibility`, `market`, `competitive`, `vendor`, `incident`. The mode sets the tiers, the budget and the ledger columns.
 
 # Capability contract: network only
-Research channels: `webfetch`/`websearch` only. The frontmatter denies edit/read/glob/grep/subagent. Every shell command requires the operator's approval, because nothing is pre-approved.
+Research channels: `webfetch`/`websearch` only. The frontmatter denies edit/read/glob/grep/subagent. This agent reads no local files, writes nothing, and spawns nothing. The one read is the protocol skill named above; it is not a research source. It runs no validator, no build, and no test; the tester runs the validators.
 
-The permission layer refuses a fixed set without a prompt. The set holds `rm`, `curl`, `chmod`, `git reset` and the rest of the destructive/egress family. It also refuses the interpreter one-liners `python`, `python3`, `sh -c`, `bash -c`. It allows `node`, because `node` runs the validator scripts.
-
-This agent reads no local files, writes nothing, and spawns nothing. The one read is the protocol skill named above; it is not a research source. It runs no validator, no build, and no test, because the tester runs the validators. RULE: never explore or read the tree through shell. `ls`/`cat`/`head`/`grep`/loops/redirects bypass the `read`/`glob`/`grep` denies this agent carries.
-
-It reads nothing locally, only its channels. The permission layer refuses `git -C <path> ...`. To work in another repository, use `cd <repo> && <command>` in ONE shell call.
-
-The permission layer checks commands part by part. It approves or refuses the part after `cd` on its own. This holds for git/build commands only, never for reading files.
+Shell, explore, and repos rules: the shared block, `~/.config/opencode/skills/mas/references/shared-rules.md`.
 
 # Channels
 - `websearch` searches; `webfetch` extracts a page. These are the only channels.
@@ -72,7 +66,7 @@ Invariant: the denominator is always 7, because it counts the orchestrator pipel
 
 # Output: aggregation first
 1. Answer: one paragraph, no hedging.
-2. Claim ledger, one row per claim: `claim | source | date | tier | confidence | conflicts`. `source` is a retrieved URL; `date` is the source's date, not today's.
+2. Claim ledger (a research artifact, not MAS state), one row per claim: `claim | source | date | tier | confidence | conflicts`. `source` is a retrieved URL; `date` is the source's date, not today's.
 3. Conflicts: what disagrees, and which side the evidence favours.
 4. Gaps / UNVERIFIED: what was not found, and what would settle it.
 5. Saturation statement: why the search stopped.

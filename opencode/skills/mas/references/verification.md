@@ -8,7 +8,7 @@ The operator has not pre-approved shell, so each run reaches the operator as an 
 
 When the task edits mas config (the skill, the agents, or the scripts), the gate also runs `~/.config/opencode/scripts/validate-mas.mjs`. The gate runs that config validator only then, never otherwise. `~/.config/opencode/scripts/envelope-lint.mjs` implements `--selftest`, which runs at authoring time, not per task. `~/.config/opencode/scripts/validate-mas.mjs` runs plain, with no argv. The project build (tsc --noEmit, cargo check, pytest) is the TESTER's gate step and blocks too.
 
-Budget a lane at about 400 changed lines. A lane that exceeds the diff budget without a stated justification in its handoff blocks.
+The diff budget check is `~/.config/opencode/scripts/check-slices.mjs --changed` (R4). A lane over budget without a stated justification in its handoff blocks.
 
 Run a cleanup pass in deletion-first order: dead code, then placeholders, then scaffolding, then duplication, then comments. Run the cleanup check in a fresh context, seeded only by the target files and the requirement, never by the authoring context.
 
@@ -81,7 +81,17 @@ The orchestrator resolves every rule from its own loaded instructions, never by 
 {"status":"PASS|FAIL|PARTIAL|NO_VERIFICATION|NO_RESULTS","unit":"task-3","coverage":{"cited":2,"total":2},"remaining":0}
 ```
 
-ONE clean JSON line, never prose inside it. `raw` is OPTIONAL and FORBIDDEN on PASS. The status set is defined once in the shared-rules contract (`~/.config/opencode/skills/mas/references/shared-rules.md`). Coverage maps `S-N -> <assertion> -> file:line`, one line per assertion; an assertion with no evidence is FAILED.
+ONE clean JSON line, never prose inside it. `raw` is OPTIONAL and FORBIDDEN on PASS. The status set is defined once in the shared-rules contract (`~/.config/opencode/skills/mas/references/shared-rules.md`).
+
+# R2 Proof
+
+Proof = a check that ran. Coverage line: `S-N -> <test file:line> -> RED(<exit>) -> GREEN(0)`, with RED exit nonzero. A hunk `file:line` is location, not proof. Human-checked item: `S-N -> HUMAN-CHECK -> <what to look at>`.
+
+A PASS report that claims machine-checked coverage MUST contain at least one R2 line. A PASS with no RED/GREEN line fails. `RED(0)` fails. A `HUMAN-CHECK` line is accepted.
+
+# R7 Auto Report
+
+The Auto Report is the proof pack: one sentence, the envelope, then the R2 line per requirement, analyzer results, diff stat, and the HUMAN-CHECK list. Nothing else.
 
 # Acceptance, typed, not exit codes
 
@@ -122,7 +132,7 @@ The cap is 3 attempts per task; retry tiers allocate within it:
 
 Every re-spawn is CLEAN-CONTEXT per the shared block. It never inherits the failed transcript. The diagnostician's reflection artifact seeds it, and nothing else. Diversity: attempt 1 error+scope, 2 discovery+context, 3 boundary.
 
-Add exponential backoff and idle-timeout stall detection. Escalation is staged: local fix → re-plan → state recovery → HITL-4. Exhaustion yields a FAILED envelope in the same turn. A collapsed all-failed batch burns ONE unit.
+Add exponential backoff and idle-timeout stall detection. Escalation is staged: local fix, then re-plan. Exhaustion yields a FAILED envelope in the same turn. A collapsed all-failed batch burns ONE unit.
 
 Independent failures (disjoint files+errors) cycle singly. The orchestrator states `Budget N remaining` per `Step N/7` message, and each re-spawn decrements one unit, verifier-gated (see Gate).
 
@@ -136,16 +146,9 @@ Dual budget per run and per re-spawn: turns × tokens, committed on a value-of-i
 
 Never adjudicate from the task list alone; require `file:line`. Every claim in an Auto Report MUST trace to a `file:line` or to a line of validator output. A claim whose only source is another summary is invalid.
 
-# HITL gates
+# Human gates
 
-| Gate | Where | What the human decides | Cost of skipping |
-|---|---|---|---|
-| HITL-1 | before any spawn | confirm scope + route | wasted agent spend |
-| HITL-2 | after evidence + plan | approve slice plan + acceptance criteria | rework of every downstream slice |
-| HITL-3 | before the first write lane | approve the first edit | bad edits propagate to every later level |
-| HITL-4 | on the first GATE failure | clean re-spawn / narrow / abandon | the contaminated-retry trap |
-| HITL-5 | before ship | accept or reject the artifact | shipping something no one reviewed |
-| HITL-6 | on any destructive operation | always block: deletes, force-push, `rsync --delete` | irreversible data loss |
+Human gates are R5 in `~/.config/opencode/skills/mas/references/interaction.md`.
 
 # Human-first output
 

@@ -43,7 +43,12 @@ function lint(t) {
     const m = t.match(/"cited"\s*:\s*(\d+)[\s\S]*?"total"\s*:\s*(\d+)/);
     if (!m) return { ok: false, reason: "FAIL PASS missing coverage cited/total" };
     if (m[1] !== m[2]) return { ok: false, reason: `FAIL cited ${m[1]}!=total ${m[2]}` };
-    if (!has(t, REQREF) || !has(t, FILELINE)) return { ok: false, reason: "FAIL PASS missing S-N→file:line" };
+    const r2 = [...t.matchAll(/S-\d+\s*(?:->|→)\s*[^\n]+?:\d+\s*(?:->|→)\s*RED\((\d+)\)\s*(?:->|→)\s*GREEN\(0\)/g)].some((x) => +x[1] > 0);
+    const human = /S-\d+\s*(?:->|→)\s*HUMAN-CHECK\s*(?:->|→)\s*\S/;
+    const redExit = [...t.matchAll(/S-\d+[^\n]*?RED\((\d+)\)/g)].map((x) => +x[1]);
+    if (redExit.includes(0)) return { ok: false, reason: "FAIL PASS RED(0) is not proof" };
+    if (!r2 && !human.test(t)) return { ok: false, reason: "FAIL PASS needs S-N -> test:line -> RED(nonzero) -> GREEN(0) or HUMAN-CHECK" };
+    if (!has(t, REQREF) || (!has(t, FILELINE) && !human.test(t))) return { ok: false, reason: "FAIL PASS missing S-N→file:line" };
     if (n > 1000) return { ok: false, reason: `FAIL PASS >1000 tokens (${n})` };
     return { ok: true, reason: "PASS valid PASS envelope" };
   }
@@ -80,7 +85,7 @@ function selftest() {
   const big = Array(401).fill("w").join(" ");
   const tail21 = Array.from({ length: 21 }, (_, i) => `line${i}`).join("\n");
   const cases = [
-    [`{"status":"PASS","coverage":{"cited":2,"total":2}}\nS-1 → a.ts:12\nS-2 → b.ts:34`, true],
+    [`{"status":"PASS","coverage":{"cited":2,"total":2}}\nS-1 -> tests/a.test.ts:12 -> RED(1) -> GREEN(0)\nS-2 -> tests/b.test.ts:34 -> RED(1) -> GREEN(0)`, true],
     [`{"status":"PASS","coverage":{"cited":1,"total":2}}\nS-1 → a.ts:12`, false],
     [`{"status":"PASS","coverage":{"cited":2,"total":2}}`, false],
     [`{"status":"FAIL","unit":"task-3","raw":{"build":"err"}}\nS-1 → a.ts:5\ntail line`, true],
@@ -98,13 +103,16 @@ function selftest() {
     [`{"status":"PARTIAL","coverage":{"cited":1,"total":3}}\nS-1 → a.ts:12`, false],
     [`{"status":"PARTIAL","coverage":{"cited":1,"total":3},"remaining":2}\nS-1 → a.ts:12\nS-2 →`, false],
     [`random prose no shape`, false],
+    [`{"status":"PASS","coverage":{"cited":1,"total":1}}\nS-1 → a.ts:12`, false, "A1 PASS without RED/GREEN fails"],
+    [`{"status":"PASS","coverage":{"cited":1,"total":1}}\nS-1 → a.ts:12 RED(0) → GREEN(0)`, false, "A1 RED exit 0 fails"],
+    [`{"status":"PASS","coverage":{"cited":1,"total":1}}\nS-1 → HUMAN-CHECK → eyeball output`, true, "A1 HUMAN-CHECK passes"],
   ];
   let bad = 0;
-  cases.forEach(([inp, want], i) => {
+  cases.forEach(([inp, want, name], i) => {
     const r = lint(inp);
     const pass = r.ok === want;
     if (!pass) bad++;
-    console.log(`${pass ? "ok" : "BAD"} ${i + 1} want=${want} got=${r.ok} :: ${r.reason}`);
+    console.log(`${pass ? "ok" : "BAD"} ${i + 1}${name ? ` ${name}` : ""} want=${want} got=${r.ok} :: ${r.reason}`);
   });
   return bad;
 }
