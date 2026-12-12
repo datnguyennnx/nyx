@@ -1,6 +1,6 @@
 ---
 name: untangle-codebase
-description: Untangle and standardize a whole codebase, in any language or stack, in one pass: remove stubs, orphaned code, needless defensive code and other AI slop, break cycles, give every piece of data one owner, and replace checks that can never fail. Use when the user wants a deep structural refactor, consolidation of duplicated or inconsistent code, removal of special cases and workarounds, detection of unfinished or unused code, a data-correctness pass, or a codebase that is "easier for agents to work in".
+description: Untangle and standardize a whole codebase, in any language or stack, in one pass: remove stubs, orphaned code, needless defensive code and other AI slop, break cycles, give every piece of data one owner, and replace checks that can never fail. Use when the user wants a deep structural refactor, consolidation of duplicated or inconsistent code, removal of special cases and workarounds, detection of unfinished or unused code, safely deleting dead weight, turning past bug fixes into property tests, finding and checking implicit invariants, a data-correctness pass, or a codebase that is "easier for agents to work in".
 disable-model-invocation: true
 argument-hint: "[optional path, area or concern to focus on]"
 ---
@@ -8,6 +8,12 @@ argument-hint: "[optional path, area or concern to focus on]"
 Start a thorough refactor of this codebase and complete it to the end. Treat this as a goal, not a task list.
 
 "Codebase" means everything that is changed by hand and shipped or run: application code, scripts, build and CI files, infrastructure definitions, schemas and migrations, config, container files. The same questions apply to all of it.
+
+Aim for three outcomes, each with its own proof of success:
+
+- Delete everything that can be shown unnecessary, and show that nothing broke.
+- Guard every bug ever fixed with a check that fails when that bug returns.
+- Turn every implicit invariant into something explicit, proved, or shown false by a counterexample.
 
 ## The one idea
 
@@ -68,8 +74,9 @@ Ask once, in one message, and skip anything the user already answered. Offer the
 | **Comments** | Remove comments that only restate the code. |
 | **Tests** | Remove tests that wouldn't catch a real bug, and fix the ones that fail without one. |
 | **Agent notes** | Record the chosen standards, the verify commands and a short map of where things live in the repo's existing agent or contributor file. |
+| **Invariants** | For each implicit invariant found, prove it within stated bounds or produce a counterexample. |
 
-Vacuous guards, validators and health checks in the product code are always in scope. Vacuous tests are always found and logged; they are only edited if Tests was chosen.
+Vacuous guards, validators and health checks in the product code are always in scope. Vacuous tests are always found and logged; they are only edited if Tests was chosen. Deleting unreachable code and collecting the invariant inventory (3.7) are always in scope; proving or refuting invariants is done only if Invariants was chosen.
 
 If no one can answer (non-interactive run), use the defaults: no additions, default frozen surfaces, whole repo. State this at the top of the decision log.
 
@@ -82,8 +89,9 @@ If no one can answer (non-interactive run), use the defaults: no additions, defa
 - **Wait-for graphs:** one per kind of "needs before": imports, initialization and startup order, synchronous call chains, lock and resource acquisition order, service start order, build and deploy order, event emit-then-handle chains.
 - **Data ownership map:** list the important facts (entities, config, derived quantities, caches) with who writes each, who reads it, and where copies live.
 - **Change history:** use version control as evidence, not just structure. Files that change often are volatile; files nobody touched in a year are stable. Pairs of files that often change in the same commit but share no reference are hidden links. Change frequency times number of dependents is the hotspot score; start where it is highest. Commit messages and dates are also the best evidence of intent for the retention test in Section 3. If history is shallow or missing, say so and rely on structure.
+- **Bug history:** every past bug fix records an invariant the code once violated. Mine fix commits, linked issues and incident notes for the areas you will restructure (for all areas if Tests was chosen). For each fix, state the violated invariant in one sentence and check that something would have failed before the fix. Prefer a property (a statement that must hold for every generated input of a kind) over a single example, since the bug was one instance of a class. Confirm each check by reintroducing the bug, or reverting the fix, in a scratch copy and seeing it fail; one that stays green was vacuous. Count how many generated cases actually met the property's precondition: if it is zero, the property proves nothing. These checks become the strongest part of the baseline. If history has no usable fix commits, say so.
 - **Baseline:** record how to verify behavior (existing tests, build, type or lint checks, a few real command or request outputs). Run it twice to find flaky tests, and note what already fails, so later failures are attributable.
-- **Trust check on the baseline:** the baseline is itself evidence, so apply vacuous truth to it. In each area you will restructure, break one behavior on purpose. If the baseline stays green, it proves nothing there: add characterization tests that pin current behavior first. If the baseline can't run here (missing services or secrets), say so, and compensate with tighter characterization tests at the seams and smaller clusters.
+- **Trust check on the baseline:** the baseline is itself evidence, so apply vacuous truth to it. In each area you will restructure, break one behavior on purpose (reintroducing a past bug from the bug history is the strongest version). If the baseline stays green, it proves nothing there: add characterization tests that pin current behavior first. If the baseline can't run here (missing services or secrets), say so, and compensate with tighter characterization tests at the seams and smaller clusters.
 - **Decision log:** keep one working file (e.g. `refactor-log.md`, kept out of commits) with scope, frozen surfaces, baseline results, problem list and fixes. Re-read it after any context compaction. Do not create other documents.
 - **Subagents:** for a codebase too big to hold in context, give each subagent one module and have it return only `file:line | criterion | one-line why`. Merge and dedupe yourself. Machines find, you judge. Without subagents, sweep module by module and write findings to the log after each, so a lost context costs nothing.
 - **Size budget:** for a very large codebase, work in rounds by hotspot score. Each round ends verified and committed. Don't leave a cluster half-done.
@@ -146,6 +154,8 @@ A stub on a live path is the worst case: the system reports success while the ou
 | no | no (stub) | no | delete |
 | no | yes | no | delete |
 | no | either | yes | keep, and record the reason, owner and end date at the site or in the log |
+
+**Reachable but never observed.** Reachability over-approximates: a path can be reachable and still never run. Look for features, routes, options, flags, branches and whole modules that tests, coverage data, logs, metrics or traffic never exercise; code kept for environments, clients or versions that no longer exist; two implementations of one job where only one is used in practice. Unobserved is weaker evidence than unreachable, so ask what window the evidence covers: a rare path (recovery, year-end, regulatory) looks unobserved but may be intended. Apply the retention test, and mark thin evidence as risk in the log.
 
 **Flows that never finish.** Look for: loops, waits or retries with no exit and no defined failure outcome; queues filled faster than they drain, or never drained; states with no way out; started things (workers, subscriptions, handles, timers) with no stop path; error paths that leave work half-done and never retried or reported; flags permanently on or off; scheduled work with no trigger; progress that depends on a fixed delay.
 
@@ -224,6 +234,20 @@ Search for each class and log every hit:
 
 Then ask of each: what requirement does this reveal? Groups of special cases that share a cause usually point at one missing concept.
 
+### 3.7 Implicit invariants (collect)
+
+An implicit invariant is something that must always hold, that the code relies on, and that nothing states or checks. Every lens above surfaces them; collect them in one inventory. Sources:
+
+- comments and names saying must, always, never, only, before, after, unique, sorted, non-empty;
+- defensive checks and assertions, and the special cases from 3.6: each guards an invariant someone once saw break;
+- conventions callers must "just know" (3.1) and ordering assumptions;
+- past bug fixes (see Bug history in Section 2);
+- schema constraints, state machines and their legal transitions, units and ranges, conservation laws (totals equal their parts);
+- concurrency assumptions: who may hold what, in what order, what may run at the same time;
+- round trips: what is encoded decodes to the same value.
+
+Record each as the precise statement (for all X, P), where it is assumed (`path:line`), what enforces it today (nothing, a comment, a check, a type, a constraint) and its status. Making invariants explicit goes through the ladder in Section 4 step 5. Proving them is optional (see Invariants in Section 5).
+
 ### Record format
 
 Write each problem as `path:line`, a criterion tag (`structure`, `liveness`, `deadlock`, `linearizability` or `vacuous`) and one plain sentence about *what breaks when something changes*. See the example at the end.
@@ -236,7 +260,7 @@ Imagine the system had known today's requirements from the start. For the whole 
 2. For each cluster, state the missing concept in one line and which pieces change together under it.
 3. Sanity-check every fix against the one question and the three tests. A fix that looks tidier but ties together things that change apart, or separates things that change together, is wrong.
 4. Check every fix against the four criteria. After the fix, everything is still reached and every flow finishes; every wait-for graph is still acyclic; every fact still has one owner and no new intermediate state is visible; and every check it adds or keeps could fail. A fix that weakens a criterion is rejected.
-5. Choose the lightest mechanism that makes breakage loud: one source with derived copies, then a shared type or interface, then a lint rule, architecture test or schema constraint. A "keep in sync" comment is the last resort.
+5. Choose the lightest mechanism that makes breakage loud: one source with derived copies, then a shared type or interface, then a lint rule, architecture test or schema constraint. A "keep in sync" comment is the last resort. Implicit invariants from 3.7 go up the same ladder.
 6. For each stub, choose one of three: implement it (only if the requirement is known), delete it along with the path that calls it, or make the absence explicit with a named failure at the point of use. A hollow success is worse than an honest failure. Never replace a stub with another plausible-looking stub.
 7. Break each cycle by extracting the concept both sides need, inverting the dependency, or imposing one order. Replace delays with explicit readiness signals, and give every wait a bound and a defined failure.
 8. Hold your own fixes to Section 3: no new pass-through layers, no abstraction with one implementation, no config for things that never vary. The exception is a boundary between stable and volatile code (a vendor, a framework, I/O), where one implementation is a real seam.
@@ -252,6 +276,7 @@ Do not fix special cases one by one. Do not start editing until the fixes cover 
 - **Sabotage check.** For every guard, validator, health check or test you add or keep, break its subject on purpose and confirm it fails. Restore it. A check you haven't seen fail is not yet a check.
 - **Keep moves separate from changes.** Pure renames and moves go in their own commits, apart from commits that change behavior.
 - **Delete orphans outright**, in one cluster. Don't comment them out, rename them, or park them in a "misc" place; version control is the archive.
+- **Delete by experiment.** For each batch of deletions, delete, run the trusted baseline, and keep the deletion only if nothing changes. On a failure, bisect the batch to find the part that was live, restore it, and record its reason (and any missed root) in the log. Lines removed is an outcome to report, never a quota: don't delete to reach a number.
 - **Finish each migration.** When moving many sites to a standard, move all of them in the same cluster. Don't leave two ways. If a frozen surface forces a shim, mark it in the code and the log with its removal condition.
 - Prefer mechanical, scripted changes (syntax-aware rewrites, codemods, reviewed bulk edits) for migrating many sites, so every site changes the same way.
 - Remove the special cases the redesign makes unnecessary. Keep the ones the system still genuinely needs, and make them explicit and located in one place.
@@ -277,6 +302,29 @@ A test should fail on a regression, and only then.
 - **Fix** tests that fail without a real bug (flaky timing, order dependence, shared state, hard-coded dates).
 - Confirm each kept test with the sabotage check.
 
+### If the user chose Invariants (do this next to last, alongside Tests)
+
+Take each invariant in the inventory to exactly one status:
+
+- **enforced by construction:** a type, schema constraint or single entry point makes a violation impossible;
+- **checked at a boundary:** a runtime check where the data or call enters, failing loudly;
+- **property-checked:** covered by a property confirmed non-vacuous (see Bug history);
+- **proved:** shown to hold in all cases within stated bounds;
+- **counterexample:** an input, state or trace that violates it;
+- **open:** could not be decided, with the reason.
+
+Use the cheapest method that can settle each one:
+
+1. **Try to break it first.** Generate inputs, fuzz, or enumerate exhaustively within a small bound. A counterexample is the fastest answer; shrink it to the smallest failing case.
+2. **Prove what is small, core and high-stakes:** state machines, protocols between concurrent parts, arithmetic and conversion rules, encoders and parsers, conservation laws. Model the part abstractly and check every reachable state, or prove it with a solver or proof tool, using whatever the stack or a standalone tool offers.
+3. **For concurrency, check the criteria on the model:** no reachable cycle of waiting, every operation completes, and every observed history is explainable by some order in which each operation took effect at one instant.
+
+Be honest about strength. "No counterexample found within bounds" is not "proved": state the tool, the bounds and the assumptions. Don't prove what you can make impossible by construction; that is cheaper and stronger.
+
+Proofs and checks can be vacuous too. Produce a witness that satisfies the hypotheses (a reachable state where the premise holds), and confirm the check fails when the conclusion is negated or a key assumption is removed.
+
+A counterexample is a bug: put it in the report with the smallest failing input or trace, and don't change behavior silently. If the fix is structural and already inside a cluster, fix it and record it.
+
 ### If the user chose Agent notes (do this last)
 
 Add or update a short section (about 40 lines at most) in the repo's existing agent or contributor file; create one only if none exists.
@@ -297,7 +345,7 @@ Exit checks, one per criterion:
 - **Liveness:** every unreachable thing is deleted or has a recorded retention reason; no stub is on a reachable path unless it fails loudly; every wait, loop and retry has a bound and a defined failure.
 - **Deadlock freedom:** every wait-for graph from Section 2 is acyclic.
 - **Linearizability:** every fact in the ownership map has one owner or a derivation; multi-step changes are atomic or compensated; retried operations are idempotent; unknown is never stored as a value.
-- **Vacuous truth:** every guard, validator, health check and kept test in the touched areas fails when its subject is broken; no check ranges over a provably empty domain; no slop signal in 3.5 remains unexplained.
+- **Vacuous truth:** every guard, validator, health check and kept test in the touched areas fails when its subject is broken; no check ranges over a provably empty domain; no slop signal in 3.5 remains unexplained; every bug-derived property fails when its original bug is reintroduced.
 
 **Replay change scenarios.** Take 3 to 5 real past changes from history (or likely ones: add a field, add a variant, change a timeout) and walk through what each would touch now versus before. The number of places should drop, and a missed place should fail loudly.
 
@@ -306,6 +354,8 @@ Exit checks, one per criterion:
 **Done** means all of these hold:
 
 - The four exit checks above pass.
+- Every deletion was made by experiment: the trusted baseline was unchanged afterwards.
+- Every invariant in the inventory has a status, and every counterexample is in the report.
 - As few special cases remain as possible; each remaining one is justified by a real requirement. The count is the best measure of progress.
 - A typical change lands in one place, as the replay shows.
 - Every dependency is reasonable: nothing depends on something more volatile than itself.
@@ -320,8 +370,8 @@ Anything not worth fixing (high risk, low payoff, needs a product decision) is l
 Keep it short and put it in the reply, not in a new file:
 
 - One line per cluster: the concept it introduced and the problems it absorbed.
-- Before and after counts: special cases, stubs (implemented, deleted, made explicit), orphans removed, cycles broken, facts given one owner, vacuous checks repaired, places touched by the replayed scenarios, lines of code.
-- Bugs fixed along the way, and any difference from the baseline.
+- Before and after counts: special cases, stubs (implemented, deleted, made explicit), orphans removed, cycles broken, facts given one owner, vacuous checks repaired, bug-derived properties added (each confirmed red against its bug), invariants by status, places touched by the replayed scenarios, lines deleted and lines of code.
+- Bugs fixed along the way, counterexamples found (each with its smallest failing input or trace), and any difference from the baseline.
 - What was not fixed and why, including every "needs a decision" and every frozen-surface change that needs an owner.
 - The commit range, so the whole refactor can be reviewed or reverted.
 
@@ -333,6 +383,7 @@ The log starts with a header, then the problems, then the fixes.
 # Refactor log
 Scope: whole repo. Frozen: public API, database schema, topic names. Additions: none.
 Baseline: full test run, 412 pass, 3 known flaky (listed). Trust check: red when order totals were broken on purpose, but green when the export job was broken: export is uncovered.
+Bug history: 31 fix commits in scope, 24 turned into properties and confirmed red with the bug reintroduced, 7 no longer reproducible.
 Standards chosen: errors as values; config read once in `config/`.
 ```
 

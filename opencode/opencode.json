@@ -271,6 +271,56 @@
     },
     {
       "action": "shell",
+      "resource": "bun test*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bun run typecheck*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bun run build*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bun run lint*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bun run lint:strict*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bun run format:check*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bun run knip*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bun run doctor*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npx react-doctor*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "bunx react-doctor*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "git commit*",
       "effect": "ask"
     },
@@ -306,7 +356,7 @@
     },
     {
       "action": "read",
-      "resource": "~/personal/nyx/**",
+      "resource": "~/personal/**",
       "effect": "allow"
     },
     {
@@ -316,7 +366,7 @@
     },
     {
       "action": "glob",
-      "resource": "~/personal/nyx/**",
+      "resource": "~/personal/**",
       "effect": "allow"
     },
     {
@@ -326,7 +376,7 @@
     },
     {
       "action": "edit",
-      "resource": "~/personal/nyx/**",
+      "resource": "~/personal/**",
       "effect": "allow"
     },
     {
@@ -722,6 +772,11 @@
     {
       "action": "external_directory",
       "resource": "~/.config/opencode/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "~/personal/**",
       "effect": "allow"
     },
     {

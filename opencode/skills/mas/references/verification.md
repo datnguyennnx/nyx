@@ -57,6 +57,14 @@ The change set need not be a subset of ONE lane's targets, because different lan
 
 `~/.config/opencode/scripts/check-slices.mjs` is NOT part of the gate. It runs before a batch is spawned, and its answer is about the plan, not about the config. The orchestrator runs the native tool `mas_plan_check`; if the tool is unavailable, delegate the run to a shell-capable own agent. Every shell command needs operator approval. An exit-0 answer is a spawn precondition, not a PASS condition.
 
+# Gate ladder
+
+The gate runs at the lowest tier the task requires. A lane that only changed presentational code never pays for L2.
+
+- **L0, every lane, ≤60s**: deliverable validators, typecheck, tests restricted to changed files, diff→S-N mapping.
+- **L1, before merge, ≤3min**: L0 + full build + pinned analyzer once.
+- **L2, ship only, ≤5min**: L1 + full suite + human visual checks.
+
 # Handoff dispatch
 
 Dispatch by status received, and this is the statement of record in this file:
@@ -138,7 +146,14 @@ Independent failures (disjoint files+errors) cycle singly. The orchestrator stat
 
 # Loop budget
 
-Dual budget per run and per re-spawn: turns × tokens, committed on a value-of-information threshold, never unbounded. **WALLCLOCK**: the budget carries a wall-clock axis beside turns × tokens — 10 minutes per command, and 2 hours per lane when backgrounded. Exhaustion while a background job still runs means the lane reports `PARTIAL` with the job id, never a silent pass. Oscillation: fingerprint `(slice, intent)` and BLOCK a duplicate after its second occurrence. Gate reliability is evaluated by repeated `pass^k`, the share of k independent re-runs that PASS, not a single PASS. Budget exhaustion halts the run, and it never silently continues.
+Dual budget per run and per re-spawn: turns × tokens, committed on a value-of-information threshold, never unbounded. **WALLCLOCK**: the budget carries a wall-clock axis beside turns × tokens — 10 minutes per command, and 2 hours per lane when backgrounded. The per-tier budgets above (L0 ≤60s, L1 ≤3min, L2 ≤5min) are the binding ones; a tier that overruns reports `NO_VERIFICATION` with the command that overran, and the 10-minute per-command cap remains the outer bound. Exhaustion while a background job still runs means the lane reports `PARTIAL` with the job id, never a silent pass. Oscillation: fingerprint `(slice, intent)` and BLOCK a duplicate after its second occurrence. Gate reliability is evaluated by `pass^k`, the share of k independent re-runs that PASS, not a single PASS; `k` is bounded:
+
+- `k=1` is the default.
+- `k=2` ONLY when the diff touches timing, network, or concurrency tests; the tester must name the file that triggered it.
+- `k` never applies to validators, typecheck, or build; those are single-run.
+- The changed set is derived once per gate and reused across repeats; a repeat may skip build/test when the tree hash is unchanged.
+
+Budget exhaustion halts the run, and it never silently continues.
 
 # Evidence, untrusted by default
 

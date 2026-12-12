@@ -802,8 +802,10 @@ function checkOrchestratorOnly(abs) {
 // --- check H: shell policy ---------------------------------------------------
 // A shell `allow` is acceptable only for the exact read-only git prefixes, the
 // exact plain read-only utilities (navigation, printing, hashing, file tests),
-// and the three validator script invocations listed below; every other shell
-// allow is a finding, as is any allow resource that smuggles a shell operator.
+// the project gate commands (bun test/run <script>, npx/bunx react-doctor) with
+// their trailing wildcard, and the three validator script invocations listed
+// below; every other shell allow is a finding, as is any allow resource that
+// smuggles a shell operator.
 // The broad `shell *` entry must be `ask` so the capability is never silently
 // open.
 // Permission matching is LAST-match-wins, so a later `shell *` allow would win
@@ -835,12 +837,18 @@ function checkShellPolicy(abs) {
   const SHELL_ALLOW_PLAIN = new Set([
     "cd *", "echo *", "pwd", "shasum *", "test *", "true",
   ]);
+  const SHELL_ALLOW_TOOL = new Set([
+    "bun test*", "bun run typecheck*", "bun run build*", "bun run lint*",
+    "bun run lint:strict*", "bun run format:check*", "bun run knip*",
+    "bun run doctor*", "npx react-doctor*", "bunx react-doctor*",
+  ]);
   const SHELL_ALLOW_SCRIPT =
     /^node (?:~|\/Users\/[^ ]*)\/\.config\/opencode\/scripts\/[A-Za-z0-9._-]+\.mjs\*$/;
   const SHELL_ALLOW_INJECTION = /[;&|<>`]|\$\(/;
   const allowed = (resource) =>
     SHELL_ALLOW_GIT.has(resource) ||
     SHELL_ALLOW_PLAIN.has(resource) ||
+    SHELL_ALLOW_TOOL.has(resource) ||
     SHELL_ALLOW_SCRIPT.test(resource);
 
   const text = readText(abs);
