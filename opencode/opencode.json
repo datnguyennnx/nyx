@@ -3,7 +3,7 @@
   "share": "manual",
   "snapshots": false,
   "worktree": {
-    "directory": "../.worktrees"
+    "directory": ".worktrees"
   },
   "compaction": {
     "auto": true,
@@ -11,6 +11,13 @@
       "tokens": 15000
     },
     "buffer": 20000
+  },
+  "tool_output": {
+    "max_lines": 2000,
+    "max_bytes": 51200
+  },
+  "experimental": {
+    "subagent_depth": 1
   },
   "default_agent": "ship-mas",
   "permissions": [
@@ -246,6 +253,41 @@
     },
     {
       "action": "shell",
+      "resource": "tail *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "ls *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "cat *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "wc *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "stat *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "cut *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "which *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "git rev-parse*",
       "effect": "allow"
     },
@@ -271,52 +313,12 @@
     },
     {
       "action": "shell",
-      "resource": "bun test*",
+      "resource": "head*",
       "effect": "allow"
     },
     {
       "action": "shell",
-      "resource": "bun run typecheck*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "bun run build*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "bun run lint*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "bun run lint:strict*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "bun run format:check*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "bun run knip*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "bun run doctor*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "npx react-doctor*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
-      "resource": "bunx react-doctor*",
+      "resource": "grep*",
       "effect": "allow"
     },
     {
@@ -782,7 +784,12 @@
     {
       "action": "execute",
       "resource": "*",
-      "effect": "deny"
+      "effect": "allow"
+    },
+    {
+      "action": "lang",
+      "resource": "*",
+      "effect": "allow"
     },
     {
       "action": "_",

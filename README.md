@@ -1,6 +1,6 @@
 # nyx
 
-MAS orchestrator for opencode. Model inherits runtime default; 7 custom agent defs: primary `ship-mas` + 6 subagents (discoverer, researcher, planner, implementer, tester, diagnostician). Context-window preservation via file-disjoint Kahn/CPM scheduling and an exit-0 gate.
+MAS orchestrator for opencode. Model inherits runtime default; 8 custom agent defs: primary `ship-mas` + 7 subagents (discoverer, researcher, planner, implementer, tester, diagnostician, runner). Context-window preservation via file-disjoint Kahn/CPM scheduling, fork–join idea lanes, and an exit-0 gate.
 
 ## Quick Start
 
@@ -9,22 +9,22 @@ git clone https://github.com/datnguyennnx/nyx && cd nyx
 ./bootstrap.sh install
 ```
 
-Syncs `opencode/` → `~/.config/opencode` and `.agent/` → `~/.agents/skills/`. Re-run after any update. One-direction only: this repo is the single source of truth; never sync global back to repo.
+Syncs `opencode/` → `~/.config/opencode` and `.agent/` → `~/.agents/skills/`. Re-run after any update. One-direction only: this repo is the single source of truth; never sync global back to repo. `default_agent: "ship-mas"`; the `mas` skill auto-invokes (`metadata.opencode/autoinvoke: true`), so every session loads `~/.config/opencode/skills/mas/SKILL.md`.
 
 ## Workflow
 
 ```
 User → ship-mas: Step 0/7 — Ground+Classify
   │ Step 1/7 — Scan (structure + evidence: discoverer → file:line)
-  │ Step 2/7 — Plan (Kahn levels + CPM, P-WRITE serial)
-  │ Step 3/7 — Spawn (pull, WIP ≤2)
-  │ Step 4/7 GATE (tester runs the deliverable validators; config validator added only when the task edits mas config)
+  │ Step 2/7 — Plan (BUILD: Kahn levels + CPM, P-WRITE serial · IDEA: fork(B) → {I1..Ik})
+  │ Step 3/7 — Spawn (BUILD WIP ≤2 · IDEA parallel, slots ≤4 worktrees)
+  │ Step 4/7 — GATE ladder (tester: L0 ≤60s → L1 ≤3min → L2 ≤5min ship; k=1 default)
   │ Step 5/7 — Sufficiency (acceptance assertions + S-N/file:line)
+  │ JOIN queue (serial): commute / merge / select / reject → mas-ledger.jsonl
   │ Step 6/7 — Auto Report
-  │ HITL gates (legal pause points): HITL-1 scope+route · HITL-2 plan+acceptance
-  │   · HITL-3 first write · HITL-4 first GATE failure · HITL-5 accept before ship
-  │   · HITL-6 destructive operations
-  │ WIP≤2: discoverer/researcher → planner → implementer → tester → diagnostician/researcher
+  │ Roster: ship-mas + discoverer, researcher, planner, implementer, tester, diagnostician, runner
+  │ HITL gates: HITL-1 spec gate (after level-0 RED) · HITL-2 ship proof pack
+  │   · HITL-3 destructive operations; join conflict = operator question gate
   │ Delegate if parallelizable / context gap / verify cheaper; else inline
   │ FAIL → diagnostician → clean-context re-spawn (max 3 attempts) → escalate
   │ Backpressure: oscillation / hesitation / budget RED → don't finalize
@@ -54,10 +54,20 @@ $$
 T \ge \max_{p \in \Pi} \sum_{t \in p} d(t), \qquad \text{slack}(t) > 0 \Rightarrow t \text{ may slip}
 $$
 
-- **WIP cap** [4] — capping concurrency at two bounds in-flight work, and Little's Law then bounds latency.
+- **WIP cap** [4] — BUILD caps in-flight work at two and Little's Law bounds latency; IDEA lanes use a four-slot worktree semaphore.
 
 $$
-L = \lambda W, \qquad W \le 2 \;\Rightarrow\; L \le 2\lambda
+L = \lambda W, \qquad W_{\text{BUILD}} \le 2 \;\Rightarrow\; L \le 2\lambda, \qquad S_{\text{IDEA}} \le 4
+$$
+
+- **Fork–join** — write-set intersection chooses commute vs merge; selection is lexicographic by full PASS then smallest diffstat (operator breaks ties); a conflicting join retries at most once.
+
+$$
+\begin{aligned}
+\text{outcome}(I,T) &= \begin{cases}\text{commute}, & W(I)\cap W(T)=\varnothing\\ \text{merge}, & \text{otherwise}\end{cases}\\
+I \succ J &\iff (P_I, -d_I) >_{\text{lex}} (P_J, -d_J), \qquad \text{tie}\Rightarrow\text{operator}\\
+r_{\text{join}} &\le 1, \qquad \text{second conflict}\Rightarrow\text{reject}
+\end{aligned}
 $$
 
 - **Gate conjunction** [5] — ship requires every blocking predicate; one failure blocks.
@@ -108,5 +118,3 @@ $$
 8. [LangChain (2025)](https://www.langchain.com/blog/fault-tolerance-in-langgraph) — bounded retry, recursion limit.
 9. [Setlur et al. (2024)](https://arxiv.org/abs/2410.08146) — step-level process verification.
 10. [Anthropic (2025)](https://www.anthropic.com/engineering/multi-agent-research-system) — effort scaled to task complexity.
-11. [Blumofe & Leiserson (1999)](https://doi.org/10.1145/324133.324234) — work stealing.
-12. [Tassiulas & Ephremides (1992)](https://doi.org/10.1109/18.61115) — backpressure.

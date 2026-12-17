@@ -43,6 +43,10 @@ Run the cleanup pass before returning: deletion-first, drop dead code, then repo
 
 Comment policy: default to no comment. A comment says why, never what. Never narrate the edit.
 
+# Join conflict duty
+
+When handed a join conflict, edit ONLY the conflicted paths inside your own worktree, never trunk; then report for L1 re-gate. Conflict resolution is capped at 1 retry; a second conflict is rejected. See `~/.config/opencode/skills/mas/references/join.md`.
+
 # Test-first boundary (R3)
 
 Never edit the level-0 test block; the level-0 lane owns it. When the test is an in-file selftest, the hunk excludes the test block. See `~/.config/opencode/skills/mas/references/decomposition.md` R3.

@@ -26,7 +26,7 @@ Only after the gate passed, the Auto Report is written, and the operator accepte
 One fenced `bash` block. It opens with `cd <repo root>`, lists explicit paths, and ends with the commit.
 
 ```bash
-cd ~/personal/0xsignal
+cd <repo root>
 git add packages/app/src/a.ts \
         packages/app/src/b.tsx
 git commit -m "feat(scope): lowercase imperative summary"
@@ -54,7 +54,7 @@ The summary names the user-visible change, not the file. `fix(whales): source th
 
 What decides the split is not readability, it is whether each commit passes the hook on its own.
 
-- **A new module lands with its first consumer.** `knip` fails on an export nothing imports, so a hook, the component that uses it, and the registry entry that mounts it are one commit.
+- **A new module lands with its first consumer.** The project's unused-export check fails on an export nothing imports, so a hook, the component that uses it, and the registry entry that mounts it are one commit.
 - **A rename lands with its importers.** Split apart, one of the two commits does not compile.
 - **Dependents follow.** If commit B imports something added in commit A, B comes second. Say so in the report; it is the one ordering a reader cannot infer.
 - **A config or skill edit lands alone**, because the config validator is its gate.
@@ -69,11 +69,11 @@ State the split as a table before the commands:
 
 Read the failing stage before changing anything.
 
-- **`knip`**: a module has no consumer. Move it into the commit that consumes it. Never add an ignore.
-- **`doctor --scope changed`**: it scans with `--include-untracked`, so the finding can name a file that is untracked and not staged. The split is still right, the finding is still real. Fix it, then re-run the same block.
+- **the project's unused-export check**: a module has no consumer. Move it into the commit that consumes it. Never add an ignore.
+- **the project's changed-scope doctor check**: it scans with `--include-untracked`, so the finding can name a file that is untracked and not staged. The split is still right, the finding is still real. Fix it, then re-run the same block.
 - **format or lint**: fix the code. A rejected commit is a finding, not an obstacle.
 
-`--no-verify` is banned by the no-bypass guard. It is not a fallback.
+`--no-verify` is forbidden: it bypasses the operator's pre-commit hooks. It is not a fallback.
 
 ## Anti-patterns
 

@@ -1,8 +1,9 @@
 # Agent Instructions
 
 Config root: `~/.config/opencode/`; this repo's `opencode/` mirrors it. Reference scripts/skills via `~/.config/opencode/{scripts,skills}/...`; scripts load GLOBAL-FIRST (never `./scripts` or CWD-relative).
-Orchestration uses the `mas` skill; for multi-file work, load `~/.config/opencode/skills/mas/SKILL.md`.
-`execute` is denied for `*`; `shell` is not pre-approved: every shell command reaches the operator as an approval prompt, so nothing is silent.
+Orchestration defaults to the `mas` skill (autoinvoke, default agent `ship-mas`): every session loads `~/.config/opencode/skills/mas/SKILL.md` before work.
+`execute` is allowed (Code Mode ON); toolchains run in containers via `lang_ts`/`lang_rust`/`lang_go` (`lang * allow`); `shell` is auto-approved ONLY for the read-only allowlist in `opencode.json` (git read-only verbs, `cd`/`echo`/`pwd`/`shasum`/`test`/`true`/`tail`/`ls`/`cat`/`wc`/`stat`/`cut`/`which`/`head`/`grep`, and the three validator scripts), and every other shell command reaches the operator as an approval prompt, so nothing is silent.
+`plugins/mas-guard.js` scrubs secret env keys before shell (`shell.create.before`) and force-denies env dumps (`printenv`, `env`), `node -e`/`--eval`, `process.env`, and secret paths (`permission.evaluate`).
 A fixed set is refused without a prompt: destructive commands (`rm`, `rmdir`, `mv`, `dd`, `truncate`, `shred`, `chmod`, `chown`), network egress (`curl`, `wget`, `nc`, `ssh`, `scp`), destructive git (`git clean`, `git reset`, `git checkout`, `git restore`, `git -C`), and interpreter one-liners (`python`, `python3`, `sh -c`, `bash -c`). `node` is deliberately not among them: the validator scripts are `node` invocations, so `node` reaches the operator as a prompt instead of a refusal.
 Agents may run the validators now, by ABSOLUTE path `node ~/.config/opencode/scripts/<name>.mjs` (never `scripts/...` or `./scripts/...`).
 Shared block: `~/.config/opencode/skills/mas/references/shared-rules.md` (status, dispatch, retry, shell, explore, repos, HITL, gate).

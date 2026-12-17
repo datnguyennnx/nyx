@@ -4,13 +4,17 @@ The orchestrator delegates only. It reads no files and runs no scripts.
 
 Scripts load global-first and run by absolute path under the config root, never repo-relative. Step 0 is Ground+Classify from the request, with an optional discoverer scan and up to 3 `question` calls.
 
-The orchestrator spawns fresh-context staged subagents through the subagent tool. It uses them to classify, decompose, spawn, verify, and ship/no-ship. The roles are discoverer, planner, implementer, tester, diagnostician, and researcher. Subagents never spawn subagents.
+The orchestrator spawns fresh-context staged subagents through the subagent tool. It uses them to classify, decompose, spawn, verify, and ship/no-ship. The roles are discoverer, planner, implementer, tester, diagnostician, researcher, and runner. Subagents never spawn subagents.
 
 Gate rules, operator role, blocking commands, and the re-spawn budget live in `~/.config/opencode/skills/mas/references/verification.md`.
 
 # Atomic split
 
-One task covers one file cluster and one scope, with zero overlap against parallel tasks. For coupled changes, change the interface first, then producer → consumer. Build a conflict graph from each lane's write-set: nodes are lanes, and an edge joins two lanes that share a write or where one lane's write is another lane's read. Compute the connected components of that graph; lanes in different components may run in parallel, and lanes in the same connected component must serialize. The changed-set and diff budget are enforced by `~/.config/opencode/scripts/check-slices.mjs --changed` (R4 in `~/.config/opencode/skills/mas/references/principles.md`).
+One task covers one file cluster and one scope, with zero overlap against parallel BUILD tasks. For coupled changes, change the interface first, then producer → consumer. Build a conflict graph from each lane's write-set: nodes are BUILD lanes, and an edge joins two lanes that share a write or where one lane's write is another lane's read. Compute the connected components of that graph; lanes in different components may run in parallel, and lanes in the same connected component must serialize. Dependent interfaces always sequence: same file or overlap forces sequence ONLY for BUILD lanes; two IDEA lanes may overlap in parallel as speculative candidates, fork–join, one winner selected at the join (see Lane kinds). The changed-set and diff budget are enforced by `~/.config/opencode/scripts/check-slices.mjs --changed` (R4 in `~/.config/opencode/skills/mas/references/principles.md`).
+
+# Lane kinds
+
+A lane is BUILD when it is part of the delivered change; it is IDEA when it is one of several competing candidates for the same target with no dependency between them. IDEA lanes fork from one base, run as an antichain in parallel regardless of file overlap, and converge at a serial join with outcomes commute/merge/select/reject; the winner is selected by rubric (ACCEPTANCE PASS, then smallest diff, then operator). A `draft/` branch may win and merge; a loser is discarded. The ledger records each idea id, branch, and outcome. Rules are in `~/.config/opencode/skills/mas/references/verification.md` Fork–join gate.
 
 # Spec before build (R3)
 
@@ -24,7 +28,7 @@ Sort topologically with Kahn's algorithm: O(V+E). indegree-0 → level 0. Advanc
 {"tasks":[{"id":"t1","files":["src/a.ts"]}],"edges":[{"from":"t2","to":"t1","reason":"P-BLOCKING: imports","evidence":"src/a.ts:3"}]}
 ```
 
-`tasks[].files` is required. Each edge MUST carry `evidence` file:line. Reject a plan with no evidence, same-level overlap, or cycles.
+`tasks[].files` is required. Each edge MUST carry `evidence` file:line. Reject a BUILD plan with no evidence, same-level overlap, or cycles.
 
 # Batch targets
 
@@ -32,7 +36,7 @@ A batch's lanes declare `TARGET_FILES` in their handoff, and that list is each l
 
 `node ~/.config/opencode/scripts/check-slices.mjs '[{"id":"L1","level":0,"targets":["opencode/a.md"]}]'`
 
-The payload is a flat JSON array of lanes, each with `id`, `level` and `targets`. The native tool is the primary path; if the tool is unavailable, delegate the run to a shell-capable own agent. Two lanes at the same level must not share a path. A path reused at a later level is a serialised dependency, and it is legal. Exit 0 unlocks the spawn; you aggregate the returned exit code. A finding means the plan is wrong, not the checker.
+The payload is a flat JSON array of lanes, each with `id`, `level` and `targets`. The native tool is the primary path; if the tool is unavailable, delegate the run to a shell-capable own agent. Two BUILD lanes at the same level must not share a path; two IDEA lanes may overlap in parallel as speculative candidates and are joined by selection, not Kahn-scheduled. A path reused at a later level is a serialised dependency, and it is legal. Exit 0 unlocks the spawn; you aggregate the returned exit code. A finding means the plan is wrong, not the checker.
 
 # CPM
 
@@ -59,7 +63,7 @@ Resolve an ambiguous edge as SEQUENTIAL.
 
 1. Interfaces first.
 2. No orphan edges.
-3. Disjoint files per level.
+3. Disjoint files per level (BUILD lanes; IDEA lanes are an antichain).
 4. P-WRITE in `edges[]`.
 5. CRITICAL before ROUTINE: zero-float slices first, per CPM above.
 
@@ -90,7 +94,7 @@ Exactly `QUESTION | DOCS | TRIVIAL | CODE | unknown`; no `CONFIG-ONLY`, no `-CHA
 
 # Breadth rule
 
-Scale angles by effort weight: SIMPLE 2, COMPLEX 4+. Stop on saturation after 2 consecutive rounds with no new finding. Require corroboration ≥2 on contested points. Flag contradictions.
+Scale angles by effort weight: SIMPLE 2, COMPLEX 4+. Stop on saturation after 2 consecutive rounds with no new finding. Require corroboration ≥2 on disputed points. Flag contradictions.
 
 Report PARTIAL on overflow. Never run unbounded. Local coherence is not global coherence; the composition check is in `~/.config/opencode/skills/mas/references/verification.md`.
 

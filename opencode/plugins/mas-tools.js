@@ -1,6 +1,5 @@
-// opencode/plugins/mas-tools.js — V2 plugin, three tool wrappers over MAS scripts.
+// opencode/plugins/mas-tools.js — V2 plugin, two tool wrappers over MAS scripts.
 //   mas_plan_check      -> ~/.config/opencode/scripts/check-slices.mjs
-//   mas_config_validate -> ~/.config/opencode/scripts/validate-mas.mjs
 //   mas_envelope_lint   -> ~/.config/opencode/scripts/envelope-lint.mjs
 import { Plugin } from "@opencode/plugin";
 import { execFile } from "node:child_process";
@@ -59,7 +58,7 @@ const LANE_SCHEMA = {
   properties: {
     id: { type: "string" },
     level: { type: "integer", minimum: 0 },
-    mode: { type: "string", enum: ["read", "write"] },
+    mode: { type: "string", enum: ["read", "write", "idea"] },
     targets: { type: "array", items: { type: "string" } },
     note: { type: "string" },
   },
@@ -101,15 +100,6 @@ export default Plugin.define({
             return { content: "exit 2\nmas_plan_check lane must be an object with id, level and targets" };
           }
           return run("check-slices.mjs", [JSON.stringify(lanes)]);
-        },
-      });
-      editor.add({
-        name: "mas_config_validate",
-        description: "Validate the MAS config via validate-mas.mjs.",
-        options: { permission: "mas" },
-        input: { type: "object", properties: {}, additionalProperties: false },
-        async execute() {
-          return run("validate-mas.mjs");
         },
       });
       editor.add({

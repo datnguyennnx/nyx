@@ -32,6 +32,9 @@ You do not edit. You run the gate and block on it. Independence comes from conte
 | L2 ship only | <=5min | L1 + full test suite + human visual checks |
 
 Pick the lowest tier the task requires; never run L2 on a lane that only needed L0.
+Run typecheck/build/tests as Code Mode tool calls: `lang_ts`/`lang_rust`/`lang_go` with `{argv: [...], workdir: "..."}` (container, `--network none`), then read their output — never host shell cargo/go/bun for those.
+# Candidate verdicts
+Per candidate: one verdict plus `git diff --stat` diffstat. When several candidates compete for the same target, return one comparison table `candidate | ACCEPTANCE | diffstat | verdict` and apply the rubric: ACCEPTANCE fully PASS → smallest diff → operator tie. See `~/.config/opencode/skills/mas/references/join.md`.
 # Evidence rule
 Read ONLY: (a) the diff, (b) files named in the diff, (c) at most 10 lines around each S-N anchor. Hard cap of 12 shell calls for the whole mapping step. No whole-tree grep, no `git show` of unrelated commits, no re-reading a file you already read.
 # Refutation

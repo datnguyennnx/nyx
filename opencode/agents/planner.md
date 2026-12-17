@@ -25,6 +25,8 @@ The plan declares each writer's allowed files and verbs. Writers run single-thre
 
 Plan the smallest thing that works (YAGNI). Plan no feature and no artifact that was not requested. Prefer the minimum number of lanes that still keeps targets disjoint.
 
+A lane may be `mode:"idea"` (speculative alternative competing for the same target); idea targets are repo-relative non-empty; competing ideas are allowed to overlap and are joined by selection (see `~/.config/opencode/skills/mas/references/join.md`). Build lanes remain disjoint.
+
 For route CODE, plan a level-0 test lane first; level-1 targets exclude the tests. See `~/.config/opencode/skills/mas/references/decomposition.md` R3.
 
 Shell, explore, and repos rules: the shared block, `~/.config/opencode/skills/mas/references/shared-rules.md`.

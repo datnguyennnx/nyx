@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // MAS slice-graph checker: flat JSON array of lanes {id, level, targets, mode?}.
-// Same-level write lanes must not share a target; reuse at a later level is a
-// legal serialised dependency. Read lanes only observe, so they take part in
-// neither check. Usage: check-slices.mjs '<json>' | @<path> | --help.
+// Same-level write/idea lanes must not share a target, except two idea lanes
+// may overlap (fork-join speculation); reuse at a later level is a legal
+// serialised dependency. Read lanes only observe, so they take part in neither
+// check. Usage: check-slices.mjs '<json>' | @<path> | --help.
 // Zero dependencies, ESM, node: builtins only.
 
 import fs from "node:fs";
@@ -18,9 +19,11 @@ const USAGE =
   "  <lanes-json>  JSON array of {id, level, targets, mode?}\n" +
   "  @<path>       read the JSON array from a file\n" +
   '  mode          "write" (default): repo-relative, non-empty targets,\n' +
-  '                overlap-checked. "read": observe-only, so absolute,\n' +
-  '                ".."-bearing or empty target lists are allowed and\n' +
-  "                the lane never takes part in overlap detection\n" +
+  '                overlap-checked. "idea": like "write", but two idea lanes\n' +
+  '                may overlap; an idea/write overlap at one level is an\n' +
+  '                error. "read": observe-only, so absolute, ".."-bearing\n' +
+  "                or empty target lists are allowed and the lane never\n" +
+  "                takes part in overlap detection\n" +
   "  --changed     every changed path must be a lane target and the diff\n" +
   `                must stay within ${DIFF_BUDGET} changed lines`;
 const isStr = (v) => typeof v === "string" && v.length > 0;
@@ -43,7 +46,7 @@ function check(lanes) {
     if (lvl === null) findings.push(`shape ${who}.level must be an integer >= 0`);
     const mode = lane.mode === undefined ? "write" : lane.mode;
     const readOnly = mode === "read";
-    if (!readOnly && mode !== "write")
+    if (mode !== "read" && mode !== "write" && mode !== "idea")
       findings.push(`bad-mode ${who}.mode must be "read" or "write"`);
     if (!Array.isArray(lane.targets) || (lane.targets.length === 0 && !readOnly))
       return void findings.push(
@@ -66,14 +69,19 @@ function check(lanes) {
       if (!byLevel.has(lvl)) byLevel.set(lvl, new Map());
       const m = byLevel.get(lvl);
       if (!m.has(t)) m.set(t, []);
-      if (id && !m.get(t).includes(id)) m.get(t).push(id);
+      const entries = m.get(t);
+      if (id && !entries.some((e) => e.id === id))
+        entries.push({ id, idea: mode === "idea" });
       if (!byTarget.has(t)) byTarget.set(t, new Set());
       byTarget.get(t).add(lvl);
     }
   });
   for (const m of byLevel.values())
-    for (const [t, who] of m)
-      if (who.length > 1) findings.push(`slice-overlap ${who.join(" + ")} both target ${t}`);
+    for (const [t, entries] of m) {
+      if (entries.length < 2) continue;
+      if (entries.every((e) => e.idea)) continue;
+      findings.push(`slice-overlap ${entries.map((e) => e.id).join(" + ")} both target ${t}`);
+    }
   for (const [t, ls] of byTarget)
     if (ls.size > 1)
       serialised.push(`serialised: ${t} (levels ${[...ls].sort((a, b) => a - b).join(" -> ")})`);

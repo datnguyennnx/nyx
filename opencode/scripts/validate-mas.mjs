@@ -21,9 +21,9 @@
 //      `doom_loop`, `lsp`) anywhere in a permission entry
 //   9. config keys rejected by this schema + rejected `mcp` shape
 //  10. `instructions` top-level key (accepted but not loaded)
-//  11. permission coverage: `execute` and a `.env` `read` are denied (each
-//      with the required resource), and at least 20 deny entries total; the
-//      shell invariant lives in check 13.
+//  11. permission coverage: a `.env` `read` is denied and at least 20 deny
+//      entries total (`execute *` is intentionally allowed for Code Mode, so
+//      it is not required to deny); the shell invariant lives in check 13.
 //  12. exactly one skill owns each `Triggers:` token (a skill without the
 //      marker is not an error)
 //  13. shell policy: no `shell` entry in opencode.json may have effect
@@ -54,8 +54,9 @@
 //      last-match-wins and an earlier ask would be overridden.
 //  18. shell allowlist breadth: no shell `allow` may be `*` or a bare `node`
 //      command; only the three validator script paths, the read-only git
-//      verbs, and the plain read-only utilities (cd, echo, pwd, shasum, test,
-//      true) are narrow enough to allow.
+//      verbs, and the plain read-only utilities (cd, echo, grep, head, pwd,
+//      shasum, test, true, tail, ls, cat, wc, stat, cut, which) are narrow
+//      enough to allow.
 //  19. grep scope: the `grep` rule with resource `*` must exist and be either
 //      `ask`, or `allow` with the secret-path grep deny set intact and placed
 //      after it. An `allow` is safe only that way: matching is
@@ -725,12 +726,11 @@ function checkPluginFiles() {
 }
 
 // --- check E: permission coverage -------------------------------------------
-// A config that denies nothing must not pass. `execute` must be denied with
-// resource "*", `read` must deny `.env`, and the deny list must stay
-// substantial. The shell invariant (no allow, broad `ask`) is owned by
-// checkShellPolicy (check H).
+// A config that denies nothing must not pass. `read` must deny `.env` and the
+// deny list must stay substantial; `execute *` is intentionally allowed for
+// Code Mode, so it is not required to deny. The shell invariant (no allow,
+// broad `ask`) is owned by checkShellPolicy (check H).
 const REQUIRED_DENIES = [
-  { action: "execute", reason: "missing deny execute *", match: (r) => r === "*" },
   { action: "read", reason: "missing deny read **/*.env*", match: (r) => r.includes(".env") },
 ];
 const MIN_DENIES = 20;
@@ -801,11 +801,10 @@ function checkOrchestratorOnly(abs) {
 
 // --- check H: shell policy ---------------------------------------------------
 // A shell `allow` is acceptable only for the exact read-only git prefixes, the
-// exact plain read-only utilities (navigation, printing, hashing, file tests),
-// the project gate commands (bun test/run <script>, npx/bunx react-doctor) with
-// their trailing wildcard, and the three validator script invocations listed
-// below; every other shell allow is a finding, as is any allow resource that
-// smuggles a shell operator.
+// exact plain read-only utilities (cd, echo, grep, head, pwd, shasum, test,
+// true, tail, ls, cat, wc, stat, cut, which), and the three validator script
+// invocations listed below; every other shell allow is a finding, as is any
+// allow resource that smuggles a shell operator.
 // The broad `shell *` entry must be `ask` so the capability is never silently
 // open.
 // Permission matching is LAST-match-wins, so a later `shell *` allow would win
@@ -835,12 +834,8 @@ function checkShellPolicy(abs) {
     "git remote -v*",
   ]);
   const SHELL_ALLOW_PLAIN = new Set([
-    "cd *", "echo *", "pwd", "shasum *", "test *", "true",
-  ]);
-  const SHELL_ALLOW_TOOL = new Set([
-    "bun test*", "bun run typecheck*", "bun run build*", "bun run lint*",
-    "bun run lint:strict*", "bun run format:check*", "bun run knip*",
-    "bun run doctor*", "npx react-doctor*", "bunx react-doctor*",
+    "cd *", "echo *", "head*", "grep*", "pwd", "shasum *", "test *", "true",
+    "tail *", "ls *", "cat *", "wc *", "stat *", "cut *", "which *",
   ]);
   const SHELL_ALLOW_SCRIPT =
     /^node (?:~|\/Users\/[^ ]*)\/\.config\/opencode\/scripts\/[A-Za-z0-9._-]+\.mjs\*$/;
@@ -848,7 +843,6 @@ function checkShellPolicy(abs) {
   const allowed = (resource) =>
     SHELL_ALLOW_GIT.has(resource) ||
     SHELL_ALLOW_PLAIN.has(resource) ||
-    SHELL_ALLOW_TOOL.has(resource) ||
     SHELL_ALLOW_SCRIPT.test(resource);
 
   const text = readText(abs);

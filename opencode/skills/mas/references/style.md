@@ -152,7 +152,7 @@ Curated rules for mas prose: mas documents, skill files, agent files, and agent 
 
 ## Shell allowlist is noise control
 
-The shell allowlist exists to reduce approval prompts, NOT as a security boundary. The real boundaries are the secret-path denies, the `execute` deny, and the two-of-three persona rule. An agent MUST NOT treat “it is allowed” as “it is appropriate”.
+The shell allowlist exists to reduce approval prompts, NOT as a security boundary. The real boundaries are the secret-path denies, the `lang_*` container tools (`--network none`, no host env), mas-guard's evaluate force-deny, and the two-of-three persona rule. An agent MUST NOT treat “it is allowed” as “it is appropriate”.
 
 ## Scope and carve-outs
 
