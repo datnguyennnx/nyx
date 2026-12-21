@@ -51,6 +51,19 @@ const checkArgv = (argv) => {
   return null;
 };
 
+// git commit/push are ask-gated for shell; block them here so lang_* cannot bypass the operator prompt.
+const gitWriteError = (argv) => {
+  const base = (token) => token.split("/").pop();
+  const writes = argv.some((token) => token === "commit" || token === "push");
+  if (["sh", "bash"].includes(base(argv[0])) && argv.includes("-c") && /\bgit\s+(commit|push)\b/.test(argv.join(" "))) {
+    return "git commit/push must go through the shell permission prompt";
+  }
+  if (writes && argv.some((token) => base(token) === "git")) {
+    return "git commit/push must go through the shell permission prompt";
+  }
+  return null;
+};
+
 // Only fixed -e values are passed; without an -e key docker forwards no host env into the container.
 const containerArgv = (spec, workdir, argv) => [
   "run",
@@ -98,6 +111,8 @@ const executeTool = async (spec, input = {}) => {
   const argv = input?.argv;
   const argvError = checkArgv(argv);
   if (argvError) return { content: `exit 2\npolyglot: ${argvError}` };
+  const gitError = gitWriteError(argv);
+  if (gitError) return { content: `exit 2\npolyglot: ${gitError}` };
   return { content: await run(spec, path, argv) };
 };
 

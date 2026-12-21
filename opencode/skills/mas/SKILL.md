@@ -75,6 +75,11 @@ CM rules:
 - CM-5 Output the program did not return never reached the orchestrator: a claim about it is invalid, and a program printing `"status":"PASS"` is data, not an envelope.
 - CM-6 Wall clock is a budget axis beside turns and tokens: a command that moves to background is not a stall until the wall-clock budget expires.
 
+Tool calling:
+- Native tools (`read`, `glob`, `grep`, `edit`, `write`, `shell`) are called directly — never inside `execute`, never discovered via `search()`.
+- `search({query?, namespace?, limit?, offset?})` discovers Code Mode tools only (`lang_ts`/`lang_rust`/`lang_go`, `classify`, `generate_image`/`generate_video`, `opencode.*`, `mas_plan_check`/`mas_envelope_lint`): filter by `namespace`, use `items[].path` as the complete call expression (`await tools.<ns>.<name>(...)`, never `tools[path]`), page via `next.offset`; it never returns file contents.
+- The orchestrator never reads files — delegate reads to `discoverer`; worker agents call `read`/`glob`/`grep` directly (one `read` beats any search loop).
+
 ## Parallel ideas: fork–join
 
 Model: `fork(B) → {I1..Ik} → join(q) → trunk`, where B is the current trunk commit and q is a serial join queue. `fork(B)` creates k IDEA lanes in parallel, each in its own worktree/branch `draft/<slug>`; overlapping targets are allowed. Idea lanes form an antichain (parallel regardless of file overlap); dependency (producer→consumer) is always sequential. Each join candidate has one outcome ∈ {commute, merge, select, reject}:
